@@ -1,13 +1,13 @@
 ---
 title: Monolith Resistor
+color: '#4d0a10'
 description: Acid/Electro House Music from Helsinki, Finland
 menu:
   label: Frontpage
   order: 1
 hero:
-  image: ./hero.png
+  image: ./hero.jpg
   alt: The three members of Monolith Resistor
-  titleStyle: dark
 ---
 
 ## You have reached the website of Monolith Resistor

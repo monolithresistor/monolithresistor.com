@@ -8,6 +8,7 @@ const dir = 'src/content/pages';
 interface Frontmatter {
   title: string;
   description?: string;
+  color?: string;
   menu?: { label: string; order: number };
   hero?: { alt: string };
   players?: { title: string; youtube?: string; soundcloud?: number; height?: number }[];
@@ -28,7 +29,6 @@ const pages = readdirSync(dir, { recursive: true, encoding: 'utf8' })
       links: Array.from(body.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g), ([, text, href]) => ({ text, href })),
     };
   });
-const front = pages.find(({ path }) => path === '/')!;
 
 // Third-party players are slow and not under test.
 test.beforeEach(async ({ page }) => {
@@ -72,6 +72,10 @@ for (const { path, data, headings, links } of pages) {
         .evaluateAll((els) => els.map((el) => ({ text: el.textContent, href: el.getAttribute('href') })));
       expect(rendered).toEqual(links);
       await expect(page.locator('h3')).toHaveText((data.players ?? []).map(({ title }) => title));
+      if (data.color) {
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(data.color!.slice(i, i + 2), 16));
+        await expect(page.locator('header')).toHaveCSS('background-color', `rgb(${r}, ${g}, ${b})`);
+      }
       await expect(page.locator('form')).toHaveCount(data.contactForm ? 1 : 0);
       expect(errors).toEqual([]);
     });
@@ -121,6 +125,31 @@ test.describe('site', () => {
     }
   });
 
+  test('front page image has a bad signal', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto('/');
+    const canvas = page.locator('.screen canvas');
+    // The effect sets the size of the canvas when it starts
+    await expect
+      .poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.width === el.clientWidth))
+      .toBe(true);
+    const first = await canvas.screenshot();
+    await expect.poll(async () => first.equals(await canvas.screenshot())).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  test('menu shows static under the mouse', async ({ page }) => {
+    await page.goto('/');
+    const canvas = page.locator('header canvas');
+    await expect(canvas).toHaveCSS('opacity', '0');
+    await page.locator('nav').hover();
+    await expect(canvas).not.toHaveCSS('opacity', '0');
+    await page.locator('main p').first().hover();
+    await expect(canvas).toHaveCSS('opacity', '0');
+  });
+
   test('unknown path gives the 404 page', async ({ page }) => {
     const response = await page.goto('/no-such-page');
     expect(response?.status()).toBe(404);
@@ -149,7 +178,7 @@ test.describe('site', () => {
         .filter((font) => font.status === 'loaded')
         .map((font) => font.family.replace(/["']/g, ''));
     });
-    expect(loaded).toEqual(expect.arrayContaining(['Francois One', 'Ubuntu Condensed']));
+    expect(loaded).toEqual(expect.arrayContaining(['Anton', 'VT323']));
     expect(thirdParty).toEqual([]);
   });
 });
@@ -259,41 +288,50 @@ test.describe('contact form', () => {
 });
 
 test.describe('layout', () => {
-  // The hero is 34vw from 992px up.
   const sizes = [
-    { width: 375, height: 812, fontSize: '12px', hero: 120 },
-    { width: 600, height: 900, fontSize: '15px', hero: 200 },
-    { width: 800, height: 1024, fontSize: '18px', hero: 320 },
-    { width: 1100, height: 900, fontSize: '24px', hero: 374 },
-    { width: 1600, height: 1000, fontSize: '24px', hero: 544 },
-    { width: 1920, height: 900, fontSize: '24px', hero: 653 },
+    { width: 320, height: 640 },
+    { width: 375, height: 812 },
+    { width: 600, height: 900 },
+    { width: 800, height: 1024 },
+    { width: 1100, height: 900 },
+    { width: 1600, height: 1000 },
+    { width: 1920, height: 900 },
   ];
 
-  for (const { width, height, fontSize, hero } of sizes) {
+  for (const { width, height } of sizes) {
     test(`${width}x${height}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
-      await page.goto('/');
-      const image = page.getByAltText(front.data.hero!.alt);
-      await expect(image).toBeVisible();
-      expect(Math.round((await image.boundingBox())!.height)).toBe(hero);
-      const root = await page.evaluate(() => ({
-        fontSize: getComputedStyle(document.documentElement).fontSize,
-        scrollWidth: document.documentElement.scrollWidth,
-      }));
-      expect(root).toEqual({ fontSize, scrollWidth: width });
-
       for (const { path, data } of pages) {
         await page.goto(path);
+        await page.evaluate(() => document.fonts.ready);
         expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(width);
+        // Text must not run over the edge, where it would be cut off
+        const cutOff = await page.locator('h1:not(.visually-hidden), h2, h3, p, nav a').evaluateAll((els) =>
+          els
+            .filter((el) => {
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              return range.getBoundingClientRect().right > window.innerWidth;
+            })
+            .map((el) => el.textContent)
+        );
+        expect(cutOff, path).toEqual([]);
+        if (data.hero) {
+          const box = (await page.getByAltText(data.hero.alt).boundingBox())!;
+          expect(box.x + box.width).toBe(width);
+          expect(box.height).toBeLessThan(height);
+        }
         // Videos are 16:9 but never taller than the window
-        const heights = await embeds(page).evaluateAll((els) =>
-          els.map((el) => el.getBoundingClientRect().height)
+        const frames = await embeds(page).evaluateAll((els) =>
+          els.map((el) => ({ width: el.clientWidth, height: el.clientHeight }))
         );
         const players = data.players ?? [];
-        expect(heights).toHaveLength(players.length);
+        expect(frames).toHaveLength(players.length);
         players.forEach((player, i) => {
-          const expected = player.youtube ? Math.min(width * 0.5625, height) : (player.height ?? 450);
-          expect(Math.abs(heights[i] - expected)).toBeLessThanOrEqual(1);
+          const expected = player.youtube
+            ? Math.min(frames[i].width * 0.5625, height)
+            : (player.height ?? 450);
+          expect(Math.abs(frames[i].height - expected)).toBeLessThanOrEqual(1);
         });
       }
     });

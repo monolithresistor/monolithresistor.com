@@ -8,54 +8,144 @@ const menu = (await getCollection('pages'))
 ---
 
 <header>
-  <div class="wrapper">
-    <a href="/">
-      <Logo />
-    </a>
-    <nav aria-label="Main">
-      {menu.map(({ href, label }) => (
-        <a href={href} aria-current={Astro.url.pathname === href ? 'page' : undefined}>
-          {label}
-        </a>
-      ))}
-    </nav>
-  </div>
-  <div class="dashes"></div>
+  <canvas aria-hidden="true"></canvas>
+  <a class="logo" href="/">
+    <Logo />
+  </a>
+  <nav aria-label="Main">
+    {menu.map(({ href, label }) => (
+      <a href={href} aria-current={Astro.url.pathname === href ? 'page' : undefined}>
+        {label}
+      </a>
+    ))}
+  </nav>
 </header>
+
+<script>
+  // Television static while the mouse is over the menu
+  const header = document.querySelector('header')!;
+  const canvas = header.querySelector('canvas')!;
+  const context = canvas.getContext('2d')!;
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const pixel = 4;
+  let timer: number | undefined;
+
+  const draw = () => {
+    const { width, height } = canvas;
+    const image = context.createImageData(width, height);
+    const pixels = new Uint32Array(image.data.buffer);
+    for (let y = 0; y < height; y++) {
+      // Some lines are weaker than others
+      const strength = 90 + Math.random() * 165;
+      for (let x = 0; x < width; x++) {
+        const grey = Math.random() * strength;
+        pixels[y * width + x] = 0xff000000 | (grey << 16) | (grey << 8) | grey;
+      }
+    }
+    context.putImageData(image, 0, 0);
+  };
+
+  header.addEventListener('pointerenter', ({ pointerType }) => {
+    if (pointerType !== 'mouse') {
+      return;
+    }
+    canvas.width = Math.ceil(header.clientWidth / pixel);
+    canvas.height = Math.ceil(header.clientHeight / pixel);
+    draw();
+    header.classList.add('static');
+    if (!still.matches) {
+      timer = window.setInterval(draw, 45);
+    }
+  });
+  header.addEventListener('pointerleave', () => {
+    header.classList.remove('static');
+    clearInterval(timer);
+  });
+</script>
 
 <style>
   header {
-    background-color: var(--main);
+    position: relative;
+    z-index: 1;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: var(--padding);
+    background-color: var(--menu-color, var(--grey));
   }
 
-  .wrapper {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem 1.5rem;
+  canvas {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    image-rendering: pixelated;
+    /* Lets the colour of the page through */
+    mix-blend-mode: hard-light;
+  }
+
+  .static canvas {
+    opacity: 0.6;
+  }
+
+  .static .logo {
+    background-color: var(--black);
+    box-shadow: 0 0 0 8px var(--black);
+  }
+
+  .static nav a:not(:hover, [aria-current]) {
+    background-color: var(--black);
+  }
+
+  .logo {
+    width: 196px;
   }
 
   nav {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem 1.5rem;
+    gap: 4px 6px;
+    margin-left: -5px;
   }
 
   nav a {
+    padding: 0.15em 0.3em;
     font-family: var(--font-heading);
-    font-size: 1.25rem;
-    color: var(--background);
+    font-size: clamp(14px, 4.2vw, 19px);
+    line-height: 1.2;
+    text-transform: uppercase;
     text-decoration: none;
   }
 
   nav a:hover,
   nav a[aria-current] {
-    text-decoration: underline;
-    text-underline-offset: 0.25em;
+    color: var(--black);
+    background-color: var(--white);
   }
 
-  .dashes {
-    color: var(--background);
+  /* A frame of its own on the left, as on the websites of the nineties */
+  @media (min-width: 62em) {
+    header {
+      position: sticky;
+      top: 0;
+      gap: 3rem;
+      height: 100vh;
+    }
+
+    .logo {
+      width: 100%;
+    }
+
+    nav {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    nav a {
+      font-size: 38px;
+    }
   }
 </style>
