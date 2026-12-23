@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
-const song = JSON.parse(readFileSync('src/data/electrostatic.json', 'utf8')) as { bars: number };
+const song = JSON.parse(readFileSync('src/data/electrostatic.json', 'utf8')) as { bars: number; bpm: number };
 const DRUMS = ['bd', 'sd', 'rs', 'ch', 'cp'];
 
 const last = String(song.bars).padStart(3, '0');
@@ -20,6 +20,7 @@ test.describe('Electrostatic machine', () => {
     await expect(track.locator('option')).toHaveText(['Electrostatic']);
     await expect(machine.locator('.unit')).toHaveCount(3);
     await expect(machine.getByText('MONOLITH PLAYER V1.0')).toBeVisible();
+    await expect(machine.getByText(`${song.bpm} BPM`)).toBeVisible();
     await expect(machine.locator('.box')).toHaveCSS('border-color', 'rgb(0, 255, 65)');
     await expect(machine.locator('.switch[data-drum]')).toHaveCount(DRUMS.length);
     for (const synth of ['bass', 'lead']) {

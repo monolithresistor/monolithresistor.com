@@ -49,9 +49,10 @@ const rows = [
         <p>Our track, played live in your browser. Mute the drums and turn the knobs.</p>
       </div>
       <canvas class="scope" width="96" height="32" aria-hidden="true"></canvas>
-      <output class="position" aria-label="Bar">
-        001/{String(song.bars).padStart(3, '0')}
-      </output>
+      <div class="readout">
+        <span class="tempo">{song.bpm} BPM</span>
+        <output aria-label="Bar">001/{String(song.bars).padStart(3, '0')}</output>
+      </div>
     </div>
 
     <div
@@ -522,11 +523,18 @@ const rows = [
     image-rendering: pixelated;
   }
 
-  .position {
+  /* Tempo and bar */
+  .readout {
+    display: flex;
     grid-column: 2;
-    justify-self: end;
+    gap: 0.8rem;
+    justify-content: space-between;
     font-size: 1.4rem;
     font-variant-numeric: tabular-nums;
+  }
+
+  .tempo {
+    color: var(--green);
   }
 
   [data-failed] .title p::after {
@@ -739,8 +747,11 @@ const rows = [
       display: block;
     }
 
-    .position {
+    .readout {
+      display: grid;
       grid-column: 4;
+      gap: 0.2rem;
+      justify-items: end;
     }
 
     .play {
