@@ -6,13 +6,13 @@ import Wrapper from './Wrapper';
 
 const OuterWrapper = styled.div`
   position: sticky;
-  background-color: ${props => props.theme.colors.main};
+  background-color: ${(props) => props.theme.colors.main};
 `;
 
 const StyledLogo = styled(Logo)`
   display: inline-block;
   width: 240px;
-  fill: ${props => props.theme.colors.background};
+  fill: ${(props) => props.theme.colors.background};
 `;
 
 const Header = () => (

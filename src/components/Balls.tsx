@@ -3,7 +3,7 @@ import { down, only, up } from '../breakpoints';
 
 const Balls = styled.div<{ $color: string }>`
   border-style: dashed;
-  border-color: ${props => props.$color};
+  border-color: ${(props) => props.$color};
 
   ${down('sm')} {
     border-width: 4px;
