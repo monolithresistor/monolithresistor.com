@@ -140,6 +140,14 @@ test.describe('site', () => {
     expect(errors).toEqual([]);
   });
 
+  test('light flashes through the logo, except with reduced motion', async ({ page }) => {
+    const light = page.locator('header .light');
+    await page.goto('/');
+    await expect(light).toHaveCSS('animation-duration', '6s');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(light).toHaveCSS('animation-name', 'none');
+  });
+
   test('menu shows static under the mouse', async ({ page }) => {
     await page.goto('/');
     const canvas = page.locator('header canvas');
