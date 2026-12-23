@@ -9,6 +9,7 @@ import {
   WAVES,
   defaults,
   drumPattern,
+  patternName,
   song,
   synthPattern,
   type Synth,
@@ -77,9 +78,14 @@ const rows = [
 
     <div class="units">
       <div class="unit">
-        <h3>
-          TR-909 <small>Drums</small>
-        </h3>
+        <div class="head">
+          <h3>
+            TR-909 <small>Drums</small>
+          </h3>
+          <span class="pattern" data-pattern="drums">
+            {patternName('drums', 0)}
+          </span>
+        </div>
         {DRUMS.map((drum) => (
           <div class="row">
             <button class="switch" type="button" aria-pressed="true" data-drum={drum}>
@@ -96,9 +102,14 @@ const rows = [
 
       {SYNTHS.map((synth) => (
         <div class="unit" data-synth={synth}>
-          <h3>
-            TB-303 <small>{synthNames[synth]}</small>
-          </h3>
+          <div class="head">
+            <h3>
+              TB-303 <small>{synthNames[synth]}</small>
+            </h3>
+            <span class="pattern" data-pattern={synth}>
+              {patternName(synth, 0)}
+            </span>
+          </div>
           <div class="row">
             <button class="switch" type="button" aria-pressed="true" data-power>
               {synthNames[synth]}
@@ -157,6 +168,7 @@ const rows = [
     createEngine,
     defaults,
     drumPattern,
+    patternName,
     loadSamples,
     song,
     synthPattern,
@@ -164,6 +176,7 @@ const rows = [
     type Engine,
     type Knob,
     type Synth,
+    type Track,
     type Wave,
   } from '../scripts/electrostatic';
 
@@ -182,6 +195,7 @@ const rows = [
       ])
     );
 
+    const patterns = root.querySelectorAll<HTMLElement>('.pattern');
     const total = song.bars * STEPS;
     const settings = defaults();
     let context: AudioContext | undefined;
@@ -223,6 +237,7 @@ const rows = [
           cell.classList.toggle('slide', note > 0 && pattern.s[step] === '1');
         });
       }
+      for (const label of patterns) label.textContent = patternName(label.dataset.pattern as Track, bar);
       position.textContent = `${String(bar + 1).padStart(3, '0')}/${String(song.bars).padStart(3, '0')}`;
       slider.setAttribute('aria-valuenow', String(bar + 1));
       slider.setAttribute('aria-valuetext', `Bar ${bar + 1} of ${song.bars}`);
@@ -613,8 +628,23 @@ const rows = [
     border: 3px solid;
   }
 
+  .head {
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 0.5rem;
+  }
+
+  /* Which of its patterns the machine plays in this bar */
+  .pattern {
+    color: var(--green);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
   h3 {
-    margin: 0 0 0.5rem;
+    margin: 0;
     font-family: var(--font-menu);
     font-size: 1.1rem;
     font-weight: 400;

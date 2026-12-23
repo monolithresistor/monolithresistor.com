@@ -21,6 +21,12 @@ test.describe('Electrostatic machine', () => {
     await expect(machine.locator('.unit')).toHaveCount(3);
     await expect(machine.getByText('MONOLITH PLAYER V1.0')).toBeVisible();
     await expect(machine.getByText(`${song.bpm} BPM`)).toBeVisible();
+    // Drums, bass and lead show which of their patterns they play
+    await expect(machine.locator('.pattern')).toHaveText([
+      /^PTN \d+\/\d+$/,
+      /^PTN \d+\/\d+$/,
+      /^PTN \d+\/\d+$/,
+    ]);
     await expect(machine.locator('.box')).toHaveCSS('border-color', 'rgb(0, 255, 65)');
     await expect(machine.locator('.switch[data-drum]')).toHaveCount(DRUMS.length);
     for (const synth of ['bass', 'lead']) {
@@ -109,9 +115,12 @@ test.describe('Electrostatic machine', () => {
     await map.focus();
     await page.keyboard.press('End');
     await expect(position).toHaveText(`${last}/${last}`);
+    const before = await machine.locator('.pattern').allTextContents();
     await expect(map).toHaveAttribute('aria-valuenow', String(song.bars));
     await page.keyboard.press('Home');
     await expect(position).toHaveText(`001/${last}`);
+    // The first and the last bar have different patterns
+    expect(await machine.locator('.pattern').allTextContents()).not.toEqual(before);
 
     const box = (await map.boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);

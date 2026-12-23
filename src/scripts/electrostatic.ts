@@ -85,6 +85,15 @@ const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
 export const noteName = (midi: number) => `${NOTES[midi % 12]}${Math.floor(midi / 12) - 1}`;
 
+export type Track = 'drums' | Synth;
+
+/** Number of the pattern that a machine plays in a bar, and how many patterns it has */
+export function patternName(track: Track, bar: number) {
+  const { order, patterns } = song[track];
+  const digits = String(patterns.length).length;
+  return `PTN ${String(order[bar] + 1).padStart(digits, '0')}/${patterns.length}`;
+}
+
 export const drumPattern = (bar: number) => song.drums.patterns[song.drums.order[bar]];
 export const synthPattern = (synth: Synth, bar: number) => song[synth].patterns[song[synth].order[bar]];
 
