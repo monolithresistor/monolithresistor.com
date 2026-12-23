@@ -11,9 +11,11 @@ export const SOUNDS = {
   bass: { label: 'Sound', group: 'Sound', options: { perc: 'Perc', fm: 'FM', saw: 'Saw' } },
   lead: { label: 'Sound', group: 'Sound', options: { pluck: 'Pluck', square: 'Square', soft: 'Soft' } },
   strings: { label: 'Sound', group: 'Sound', options: { analog: 'Analog', pulse: 'Pulse', choir: 'Choir' } },
+  sampler: { label: 'Sound', group: 'Sound', options: { house: 'House' } },
 } as const;
 type Options<Voice extends keyof typeof SOUNDS> = keyof (typeof SOUNDS)[Voice]['options'];
-export type Wave = Options<'tb303'> | Options<'bass'> | Options<'lead'> | Options<'strings'>;
+export type Wave =
+  Options<'tb303'> | Options<'bass'> | Options<'lead'> | Options<'strings'> | Options<'sampler'>;
 
 export const KNOB_NAMES = {
   cutoff: 'Cutoff',
@@ -242,7 +244,7 @@ const LEVELS: Partial<Record<Wave, number>> = {
   square: 0.71,
   soft: 0.77,
   pulse: 1.64,
-  choir: 3.62,
+  choir: 2.14,
 };
 
 const frequencyOf = (note: number) => 440 * 2 ** ((note - 69) / 12);
@@ -507,18 +509,33 @@ function createPoly(
   const chorus = (amount: number) => amount * 0.85;
   wet.gain.value = chorus(values.chorus);
 
-  // The choir: the sound goes through three narrow filters, where a singing voice is loudest
+  // The choir: the sound goes through narrow filters where a voice that sings "aah" is loudest,
+  // and a soft one that keeps the body of the notes
   const voices = new GainNode(context, { gain: 0 });
-  for (const [frequency, gain] of [
-    [620, 1],
-    [1150, 0.6],
-    [2700, 0.25],
-  ]) {
-    const formant = new BiquadFilterNode(context, { type: 'bandpass', frequency, Q: 7 });
-    const level = new GainNode(context, { gain });
+  const formants = [
+    new BiquadFilterNode(context, { type: 'lowpass', frequency: 420, Q: 0 }),
+    ...[700, 1150, 2700, 3400].map(
+      (frequency, index) => new BiquadFilterNode(context, { type: 'bandpass', frequency, Q: 6 + index * 2 })
+    ),
+  ];
+  formants.forEach((formant, index) => {
+    const level = new GainNode(context, { gain: [0.3, 1, 0.55, 0.3, 0.15][index] });
     mix.connect(formant).connect(level).connect(voices);
     wet.connect(formant);
-  }
+  });
+  // The singers waver a little, each row at its own speed
+  const vibratos = [5.3, 4.6, 5.9].map((rate) => {
+    const lfo = new OscillatorNode(context, { frequency: rate });
+    const depth = new GainNode(context, { gain: 8 });
+    lfo.connect(depth);
+    lfo.start();
+    return { lfo, depth };
+  });
+  // Softer than a sawtooth wave, like a voice before the mouth shapes it
+  const glottis = waveOf(
+    context,
+    Array.from({ length: 48 }, (_, index) => 1 / (index + 1) ** 1.35)
+  );
   voices.connect(strip.input);
   const plain = new GainNode(context);
   mix.connect(plain);
@@ -537,7 +554,7 @@ function createPoly(
     plain.gain.setTargetAtTime(choir ? 0 : 1, time, 0.015);
     voices.gain.setTargetAtTime(choir ? (LEVELS.choir ?? 1) : 0, time, 0.015);
     // The filter is opened for the choir, which would be too dark behind it
-    strip.tilt(choir ? 2400 : 0);
+    strip.tilt(choir ? 3600 : 0);
   }
   voice(sound, 0);
 
@@ -591,9 +608,14 @@ function createPoly(
 
       const end = time + pattern.l[index] * step;
       const velocity = pattern.v ? Number(pattern.v[index]) / 8 : 1;
-      const attack = 0.02 + values.attack * 0.6;
+      const choir = sound === 'choir';
+      // A choir comes in more slowly than strings
+      const attack = (0.02 + values.attack * 0.6) * (choir ? 1.6 : 1) + (choir ? 0.06 : 0);
       const release = 0.04 + values.release * 0.6;
-      for (const note of track.chords[pattern.c[index] - 1]) {
+      for (const written of track.chords[pattern.c[index] - 1]) {
+        // Nobody sings as low as the bass note of the strings
+        let note = written;
+        while (choir && note < 45) note += 12;
         const gain = new GainNode(context, { gain: 0 });
         gain.gain.setValueAtTime(0, time);
         // Quiet enough for a whole chord to stay clean in the drive
@@ -602,21 +624,25 @@ function createPoly(
         gain.gain.setTargetAtTime(0, Math.max(end, time + attack), release);
         gain.connect(mix);
 
-        // The two oscillators of the string machine, a little apart
-        for (const detune of [-7, 7]) {
+        // The two oscillators of the string machine a little apart, or three rows of singers
+        (choir ? [-11, 0, 9] : [-7, 7]).forEach((detune, row) => {
           const oscillator = new OscillatorNode(context, { frequency: frequencyOf(note), detune });
-          if (sound === 'pulse') oscillator.setPeriodicWave(pulse);
+          if (choir) {
+            oscillator.setPeriodicWave(glottis);
+            vibratos[row].depth.connect(oscillator.detune);
+          } else if (sound === 'pulse') oscillator.setPeriodicWave(pulse);
           else oscillator.type = 'sawtooth';
           oscillator.connect(gain);
           oscillator.start(time);
           oscillator.stop(Math.max(end, time + attack) + release * 6);
           ring(oscillator);
-        }
+        });
       }
     },
 
     stop(time) {
-      for (const source of [...ringing, ...lfos, ...strip.sources]) source.stop(time);
+      for (const source of [...ringing, ...lfos, ...vibratos.map(({ lfo }) => lfo), ...strip.sources])
+        source.stop(time);
     },
   };
 }
@@ -663,12 +689,24 @@ function createDrums(
 }
 
 /** Builds the machines of a song into an audio context. They play the steps given to schedule(). */
+/** The stages of the master bus, which every track plays through */
+export const MASTERING = { comp: 'Comp', tape: 'Tape' } as const;
+export type Mastering = Record<keyof typeof MASTERING, boolean>;
+
+const TAPE = { push: 1.4, level: 0.9 };
+const COMP_LEVEL = 0.88;
+const tapeCurve = new Float32Array(2049).map((_, index) => Math.tanh((index / 1024 - 1) * 1.6) / 1.6);
+
 export function createEngine(
   context: BaseAudioContext,
   song: Song,
   samples: Samples,
-  settings: Settings = defaults(song)
+  settings: Settings = defaults(song),
+  mastering: Mastering = { comp: false, tape: false }
 ) {
+  // The master bus: every machine plays into the tape, the tape into the compressor and that into the limiter.
+  // A stage that is switched off lets the sound past it untouched.
+  const bus = new GainNode(context);
   const limiter = new DynamicsCompressorNode(context, {
     threshold: -9,
     knee: 6,
@@ -680,20 +718,62 @@ export function createEngine(
   const analyser = new AnalyserNode(context, { fftSize: 1024 });
   limiter.connect(master).connect(analyser).connect(context.destination);
 
+  // Tape: louder into a gentle curve that rounds the peaks, a little more bottom and a little less top
+  const tapeIn = new GainNode(context, { gain: TAPE.push });
+  const tape = new WaveShaperNode(context, { curve: tapeCurve, oversample: '2x' });
+  const bump = new BiquadFilterNode(context, { type: 'lowshelf', frequency: 90, gain: 1.5 });
+  const roll = new BiquadFilterNode(context, { type: 'highshelf', frequency: 9000, gain: -2 });
+  const tapeOut = new GainNode(context, { gain: TAPE.level });
+  tapeIn.connect(tape).connect(bump).connect(roll).connect(tapeOut);
+
+  // Compressor: slow enough to let the kick through, and it brings the quiet parts up to it
+  const comp = new DynamicsCompressorNode(context, {
+    threshold: -24,
+    knee: 12,
+    ratio: 3,
+    attack: 0.02,
+    release: 0.18,
+  });
+  const compOut = new GainNode(context, { gain: COMP_LEVEL });
+  comp.connect(compOut);
+
+  /** A stage with a way past it, and the switch between the two */
+  function stage(input: AudioNode, first: AudioNode, last: AudioNode, output: AudioNode, on: boolean) {
+    const wet = new GainNode(context, { gain: on ? 1 : 0 });
+    const dry = new GainNode(context, { gain: on ? 0 : 1 });
+    input.connect(first);
+    last.connect(wet).connect(output);
+    input.connect(dry).connect(output);
+    return (to: boolean) => {
+      wet.gain.setTargetAtTime(to ? 1 : 0, context.currentTime, 0.01);
+      dry.gain.setTargetAtTime(to ? 0 : 1, context.currentTime, 0.01);
+    };
+  }
+  const taped = new GainNode(context);
+  const switches = {
+    tape: stage(bus, tapeIn, tapeOut, taped, mastering.tape),
+    comp: stage(taped, comp, compOut, limiter, mastering.comp),
+  };
+
   const machines: Record<string, Machine> = Object.fromEntries(
     song.tracks.map((track) => [
       track.id,
       track.kind === 'drums'
-        ? createDrums(context, limiter, track, samples, settings[track.id])
+        ? createDrums(context, bus, track, samples, settings[track.id])
         : track.kind === 'mono'
-          ? createMono(context, limiter, song, track, settings[track.id])
-          : createPoly(context, limiter, song, track, samples, settings[track.id]),
+          ? createMono(context, bus, song, track, settings[track.id])
+          : createPoly(context, bus, song, track, samples, settings[track.id]),
     ])
   );
 
   return {
     analyser,
     machines,
+
+    /** Switches a stage of the master bus on or off */
+    setMaster(key: keyof Mastering, on: boolean) {
+      switches[key](on);
+    },
 
     /** Plays one sixteenth note of the song at the given time of the context */
     schedule(step: number, time: number) {

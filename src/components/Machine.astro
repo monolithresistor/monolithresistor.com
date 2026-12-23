@@ -1,7 +1,17 @@
 ---
 // The band's tracks played live by drum machines and synthesizers.
 // The songs and their sound are made in src/scripts/player.ts.
-import { KNOB_NAMES, SOUNDS, STEPS, VOICES, defaults, patternName, plays, songs } from '../scripts/player';
+import {
+  KNOB_NAMES,
+  MASTERING,
+  SOUNDS,
+  STEPS,
+  VOICES,
+  defaults,
+  patternName,
+  plays,
+  songs,
+} from '../scripts/player';
 
 /** The switch between the sounds of an instrument, if it has one */
 const soundsOf = (voice: string) => (voice in SOUNDS ? SOUNDS[voice as keyof typeof SOUNDS] : undefined);
@@ -91,6 +101,14 @@ const decks = songs.map((song) => {
         <output aria-label="Bar">001/{String(first.bars).padStart(3, '0')}</output>
       </div>
       <p class="about">Our tracks, played live in your browser. Mute the drums and turn the knobs.</p>
+      <div class="master" role="group" aria-label="Master">
+        <span class="label">Master</span>
+        {Object.entries(MASTERING).map(([key, name]) => (
+          <button class="wave" type="button" aria-pressed="false" data-master={key}>
+            {name}
+          </button>
+        ))}
+      </div>
     </div>
 
     {decks.map(({ song, bars, stretches, rows, settings, across, down }) => (
@@ -247,6 +265,7 @@ const decks = songs.map((song) => {
     type Knob,
     type Samples,
     type Song,
+    type Mastering,
     type Wave,
   } from '../scripts/player';
 
@@ -392,10 +411,21 @@ const decks = songs.map((song) => {
       requestAnimationFrame(frame);
     }
 
+    // The master bus is the same for every track
+    const mastering: Mastering = { comp: false, tape: false };
+    for (const button of root.querySelectorAll<HTMLButtonElement>('[data-master]')) {
+      button.addEventListener('click', () => {
+        const key = button.dataset.master as keyof Mastering;
+        mastering[key] = !mastering[key];
+        button.setAttribute('aria-pressed', String(mastering[key]));
+        engine?.setMaster(key, mastering[key]);
+      });
+    }
+
     function start() {
       const loaded = samples.get(deck.song.id);
       if (!context || !loaded) return;
-      engine = createEngine(context, deck.song, loaded, deck.settings);
+      engine = createEngine(context, deck.song, loaded, deck.settings, mastering);
       startStep = bar * STEPS;
       nextStep = startStep;
       startTime = context.currentTime + 0.06;
@@ -792,6 +822,23 @@ const decks = songs.map((song) => {
     line-height: 1.05;
   }
 
+  .master {
+    display: flex;
+    grid-column: 1 / -1;
+    gap: 0.4rem;
+    align-items: center;
+  }
+
+  .master .label {
+    margin-right: 0.4rem;
+    color: var(--dim);
+    text-transform: uppercase;
+  }
+
+  .master .wave {
+    min-width: 4.5rem;
+  }
+
   .scope {
     display: none;
     width: 9rem;
@@ -1140,6 +1187,16 @@ const decks = songs.map((song) => {
 
     .readout {
       grid-column: auto;
+    }
+
+    /* The master switches sit under the tempo, beside the words */
+    .about {
+      grid-column: 1 / -2;
+    }
+
+    .master {
+      grid-column: -2 / -1;
+      justify-content: end;
     }
 
     .song :is(.bar, .fits-2) {

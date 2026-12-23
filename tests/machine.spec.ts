@@ -59,7 +59,7 @@ test.describe('Player', () => {
   test('drum samples load', async ({ request }) => {
     const samples = [
       ...DRUMS.map((drum) => `/electrostatic/${drum}.wav`),
-      ...['bd', 'ch', 'sh', 'rs'].map((drum) => `/europa/${drum}.wav`),
+      ...['bd', 'sd', 'ch', 'sh', 'rs'].map((drum) => `/europa/${drum}.wav`),
       // The loop of the sampler
       '/europa/piano.flac',
     ];
@@ -159,6 +159,30 @@ test.describe('Player', () => {
     await expect(position).toHaveText(`${String(Math.floor(song.bars / 2) + 1).padStart(3, '0')}/${last}`);
   });
 
+  test('master bus has a compressor and a tape for every track', async ({ page }) => {
+    await page.goto('/');
+    const master = page.locator('.machine').getByRole('group', { name: 'Master' });
+    await expect(master.getByRole('button')).toHaveText(['Comp', 'Tape']);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+
+    // Switched on before the music and off while it plays
+    await master.getByRole('button', { name: 'Tape' }).click();
+    await expect(master.getByRole('button', { name: 'Tape' })).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('.machine .play').click();
+    await expect(page.locator('.machine .play')).toHaveAttribute('aria-pressed', 'true');
+    await master.getByRole('button', { name: 'Comp' }).click();
+    await master.getByRole('button', { name: 'Tape' }).click();
+    await expect(master.getByRole('button', { name: 'Comp' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(master.getByRole('button', { name: 'Tape' })).toHaveAttribute('aria-pressed', 'false');
+
+    // The switches stay as they are when the track changes
+    await page.locator('.machine .chosen').click();
+    await page.locator('.machine [role="option"][data-song="europa"]').click();
+    await expect(master.getByRole('button', { name: 'Comp' })).toHaveAttribute('aria-pressed', 'true');
+    expect(errors).toEqual([]);
+  });
+
   test('menu changes the track and its machines', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -196,6 +220,10 @@ test.describe('Player', () => {
     await expect(
       deck.locator('[data-synth="synth"]').getByRole('group', { name: 'Sound' }).getByRole('button')
     ).toHaveText(['Pluck', 'Square', 'Soft']);
+    // The sampler has one sound so far
+    await expect(
+      deck.locator('[data-synth="piano"]').getByRole('group', { name: 'Sound' }).getByRole('button')
+    ).toHaveText(['House']);
     const strings = deck.locator('[data-synth="strings"]').getByRole('group', { name: 'Sound' });
     await expect(strings.getByRole('button')).toHaveText(['Analog', 'Pulse', 'Choir']);
     await strings.getByRole('button', { name: 'Choir' }).click();
@@ -218,7 +246,7 @@ test.describe('Player', () => {
     await play.click();
     await expect(machine).toHaveAttribute('data-playing', '');
     // A light runs on the four drums and the five instruments
-    await expect(deck.locator('.now')).toHaveCount(9);
+    await expect(deck.locator('.now')).toHaveCount(10);
     await expect(machine.locator('output')).toHaveText(`003/${total}`, { timeout: 8000 });
 
     await machine.getByRole('combobox', { name: 'Track' }).click();

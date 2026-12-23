@@ -72,7 +72,7 @@ The front page has a player that plays our tracks in the browser with drum machi
 
 - **Tracks:** each track is one file in `src/data`, such as `src/data/europa.json`. It lists the machines of the track, and for every bar the drum hits, the notes or chords of each instrument, and how far its filter is open. The notes were worked out from the multitrack recordings by a program, so some of them can differ from the original.
 - **Samples:** `public/<track>` has one sample of each drum, cut from the drum track. A sampler plays a loop from there too: the piano of Europa is eight bars of the piano track.
-- **Sound:** `src/scripts/player.ts` builds the machines with the Web Audio API of the browser. It has five kinds of instrument: `tb303`, `bass`, `lead`, `sampler` and `strings`. Each machine in a track file names its kind, and sets its loudness, its filter and where its knobs are at first. Some kinds have a switch between sounds, such as the sawtooth and square wave of the TB-303.
+- **Sound:** `src/scripts/player.ts` builds the machines with the Web Audio API of the browser. It has five kinds of instrument: `tb303`, `bass`, `lead`, `sampler` and `strings`. Each machine in a track file names its kind, and sets its loudness, its filter and where its knobs are at first. Some kinds have a switch between sounds, such as the sawtooth and square wave of the TB-303. Every track plays through the same master bus, which has a compressor and a tape saturation that the listener can switch on.
 - **Looks:** `src/components/Machine.astro` draws the panels from the track files.
 
 To add a track, add its file to `src/data` and its samples to `public`, and list it in `songs` in `src/scripts/player.ts`.
