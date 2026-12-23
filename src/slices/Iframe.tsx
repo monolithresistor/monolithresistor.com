@@ -58,7 +58,8 @@ const Iframe = ({
   iframe_full_width: fullWidth,
   iframe_height: height,
 }: IframeSlice['primary']) => {
-  const url = 'url' in link ? link.url : undefined;
+  // Prismic can return "&" as "&amp;" in links, although its editor shows a plain "&"
+  const url = 'url' in link ? link.url?.replaceAll('&amp;', '&') : undefined;
   const title = heading ?? undefined;
 
   if (!url) {
