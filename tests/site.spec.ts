@@ -85,7 +85,7 @@ test.describe('content', () => {
     const rendered = await page
       .locator('#___gatsby iframe')
       .evaluateAll((els) => els.map((el) => ({ title: el.getAttribute('title'), src: el.getAttribute('src') })));
-    expect(rendered).toEqual(expected.map((s) => ({ title: s.iframe_title, src: s.iframe_link.url })));
+    expect(rendered).toEqual(expected.map((s) => ({ title: s.iframe_title, src: s.iframe_link.url.replaceAll('&amp;', '&') })));
   });
 
   // YouTube shows error 153 without a referrer. Hosting headers can remove it, so run this against previews too.
