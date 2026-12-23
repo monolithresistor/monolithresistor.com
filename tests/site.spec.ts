@@ -29,6 +29,14 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+// Embeds load only when scrolled near
+const scrollThroughEmbeds = async (page: Page) => {
+  for (const iframe of await page.locator('#___gatsby iframe').all()) {
+    await iframe.scrollIntoViewIfNeeded();
+    await expect(iframe).toHaveAttribute('src', /^https:/);
+  }
+};
+
 const meta = (page: Page, key: string) =>
   page.locator(`meta[name="${key}"], meta[property="${key}"]`).first();
 
@@ -73,6 +81,7 @@ test.describe('content', () => {
     await page.goto('/');
     const expected = slices('iframe');
     await expect(page.locator('h3')).toHaveText(expected.map((s) => s.iframe_title));
+    await scrollThroughEmbeds(page);
     const rendered = await page
       .locator('#___gatsby iframe')
       .evaluateAll((els) => els.map((el) => ({ title: el.getAttribute('title'), src: el.getAttribute('src') })));
@@ -88,8 +97,38 @@ test.describe('content', () => {
       }
     });
     await page.goto('/');
+    await scrollThroughEmbeds(page);
     const expected = slices('iframe').map(() => `${new URL(baseURL!).origin}/`);
     await expect.poll(() => referrers).toEqual(expected);
+  });
+
+  test('embeds below the window are not loaded up front', async ({ page }) => {
+    let requested = 0;
+    page.on('request', (request) => {
+      if (/youtube\.com|soundcloud\.com/.test(request.url())) {
+        requested++;
+      }
+    });
+    await page.goto('/', { waitUntil: 'networkidle' });
+    expect(requested).toBeLessThanOrEqual(1);
+  });
+
+  test('fonts come from the site itself', async ({ page }) => {
+    const thirdParty: string[] = [];
+    page.on('request', (request) => {
+      if (/googleapis\.com|gstatic\.com/.test(request.url())) {
+        thirdParty.push(request.url());
+      }
+    });
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const loaded = await page.evaluate(async () => {
+      await document.fonts.ready;
+      return Array.from(document.fonts)
+        .filter((font) => font.status === 'loaded')
+        .map((font) => font.family.replace(/["']/g, ''));
+    });
+    expect(loaded).toEqual(expect.arrayContaining(['Francois One', 'Ubuntu Condensed']));
+    expect(thirdParty).toEqual([]);
   });
 
   test('content is in the server-rendered HTML', async ({ request }) => {

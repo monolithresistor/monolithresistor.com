@@ -1,5 +1,6 @@
 import styled from 'styled-components';
 import { down, only, up } from '../breakpoints';
+import LazyIframe from '../components/LazyIframe';
 import Wrapper from '../components/Wrapper';
 import type { IframeSlice } from '../prismic';
 
@@ -36,23 +37,20 @@ const TitleContent = styled.div`
   }
 `;
 
-const FixedHeightIframe = styled.iframe<{ $height: number }>`
+const FixedHeightIframe = styled(LazyIframe)<{ $height: number }>`
   width: 100%;
   height: ${props => props.$height}px;
   border: 0;
 `;
 
 // 16:9, but never taller than the window
-const FullWidthIframe = styled.iframe`
+const FullWidthIframe = styled(LazyIframe)`
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
   max-height: 100vh;
   border: 0;
 `;
-
-// YouTube refuses to play (error 153) without a referrer, and Gatsby's default headers on Netlify remove it
-const referrerPolicy = 'strict-origin-when-cross-origin';
 
 const Iframe = ({
   iframe_title: heading,
@@ -73,7 +71,7 @@ const Iframe = ({
         <Title>
           <TitleContent>{title}</TitleContent>
         </Title>
-        <FullWidthIframe src={url} title={title} referrerPolicy={referrerPolicy} />
+        <FullWidthIframe src={url} title={title} />
       </>
     );
   }
@@ -81,7 +79,7 @@ const Iframe = ({
   return (
     <Wrapper>
       <Title>{title}</Title>
-      <FixedHeightIframe src={url} title={title} referrerPolicy={referrerPolicy} $height={height ?? 250} />
+      <FixedHeightIframe src={url} title={title} $height={height ?? 250} />
     </Wrapper>
   );
 };

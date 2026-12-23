@@ -1,4 +1,7 @@
 import React from 'react';
+import '@fontsource/francois-one/latin-400.css';
+import '@fontsource/ubuntu-condensed/latin-400.css';
+import '@fontsource/ubuntu-mono/latin-400.css';
 import { createGlobalStyle, ThemeProvider } from 'styled-components';
 import styledNormalize from 'styled-normalize';
 import { only, up } from '../breakpoints';

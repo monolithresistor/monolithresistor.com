@@ -1,3 +1,5 @@
+import headingFont from '@fontsource/francois-one/files/francois-one-latin-400-normal.woff2';
+import textFont from '@fontsource/ubuntu-condensed/files/ubuntu-condensed-latin-400-normal.woff2';
 import logo from '../images/logo.png';
 import site from '../site';
 
@@ -16,10 +18,9 @@ const Seo = ({ title, description, pathname = '/' }: SeoProps) => {
   return (
     <>
       <title>{pageTitle}</title>
-      <link
-        href="https://fonts.googleapis.com/css?family=Francois+One|Ubuntu+Condensed|Ubuntu+Mono&display=swap"
-        rel="stylesheet"
-      />
+      {[headingFont, textFont].map((font) => (
+        <link key={font} rel="preload" href={font} as="font" type="font/woff2" crossOrigin="anonymous" />
+      ))}
       <meta name="description" content={pageDescription} />
       <meta name="image" content={image} />
       <meta property="og:title" content={pageTitle} />
