@@ -42,6 +42,10 @@
   footer {
     grid-column: 2;
   }
+
+  main {
+    grid-row: 1;
+  }
 }
 
 *,

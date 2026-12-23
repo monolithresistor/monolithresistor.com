@@ -47,6 +47,8 @@ const photos = await Promise.all(
 </dialog>
 
 <script>
+  import { drawEga } from '../scripts/ega';
+
   // Without JavaScript the links open the photo itself
   const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('.gallery a'));
   const dialog = document.querySelector('dialog')!;
@@ -71,6 +73,36 @@ const photos = await Promise.all(
       dialog.showModal();
     })
   );
+
+  // The photo turns into EGA graphics under the mouse and when selected with the keyboard
+  const ega = document.createElement('canvas');
+  const showEga = (link: HTMLAnchorElement) => {
+    const photo = link.querySelector('img')!;
+    if (photo.complete && photo.naturalWidth) {
+      drawEga(ega, photo);
+      link.append(ega);
+    }
+  };
+  for (const link of links) {
+    link.addEventListener('pointerenter', ({ pointerType }) => {
+      if (pointerType === 'mouse') {
+        showEga(link);
+      }
+    });
+    link.addEventListener('focus', () => {
+      if (link.matches(':focus-visible')) {
+        showEga(link);
+      }
+    });
+    for (const type of ['pointerleave', 'blur']) {
+      link.addEventListener(type, () => {
+        if (ega.parentElement === link) {
+          ega.remove();
+        }
+      });
+    }
+  }
+
   dialog.addEventListener('click', ({ target }) => {
     if (target instanceof Element && target.matches('.previous')) {
       show(current - 1);
@@ -111,6 +143,7 @@ const photos = await Promise.all(
   }
 
   .gallery a {
+    position: relative;
     overflow: hidden;
   }
 
@@ -119,12 +152,17 @@ const photos = await Promise.all(
     width: 100%;
     height: 100%;
     object-fit: cover;
-    filter: grayscale(1) contrast(1.25) brightness(1.2);
+    /* Faded. The larger view shows the original. */
+    filter: contrast(0.6) saturate(0.7);
   }
 
-  /* The negative of the photo. The larger view shows it in colour. */
-  .gallery a:is(:hover, :focus-visible) img {
-    filter: grayscale(1) contrast(1.25) brightness(1.2) invert(1);
+  /* Shows the photo as EGA graphics. It is created by the script, hence :global. */
+  .gallery :global(canvas) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
   }
 
   @media (min-width: 48em) {

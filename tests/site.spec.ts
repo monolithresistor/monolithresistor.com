@@ -148,6 +148,23 @@ test.describe('site', () => {
     await expect(light).toHaveCSS('animation-name', 'none');
   });
 
+  test('copyright stays at the bottom of the menu on wide screens', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/');
+    const footer = page.locator('footer');
+    const inMenu = async () => {
+      const box = (await footer.boundingBox())!;
+      return box.x === 0 && box.x + box.width <= 260 && Math.round(box.y + box.height) === 720;
+    };
+    expect(await inMenu()).toBe(true);
+    await page.evaluate(() => scrollTo(0, 300));
+    expect(await inMenu()).toBe(true);
+    // Below the page on phones
+    await page.setViewportSize({ width: 375, height: 700 });
+    const main = (await page.locator('main').boundingBox())!;
+    expect((await footer.boundingBox())!.y).toBeGreaterThanOrEqual(main.y + main.height - 1);
+  });
+
   test('menu shows static under the mouse', async ({ page }) => {
     await page.goto('/');
     const canvas = page.locator('header canvas');
@@ -247,6 +264,25 @@ for (const { path, data } of pages.filter(({ data }) => data.gallery?.length)) {
           .poll(() => image.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0))
           .toBe(true);
       }
+    });
+
+    test('shows a photo in the 16 EGA colours under the mouse', async ({ page }) => {
+      await page.goto(path);
+      const canvas = page.locator('.gallery canvas');
+      const photo = page.locator('.gallery a').first();
+      await expect
+        .poll(() => photo.locator('img').evaluate((el: HTMLImageElement) => el.naturalWidth))
+        .toBeGreaterThan(0);
+      await expect(canvas).toHaveCount(0);
+      await photo.hover();
+      const colors = await canvas.evaluate((el: HTMLCanvasElement) => {
+        const { data } = el.getContext('2d')!.getImageData(0, 0, el.width, el.height);
+        return [...new Set(new Uint32Array(data.buffer))].length;
+      });
+      expect(colors).toBeGreaterThan(4);
+      expect(colors).toBeLessThanOrEqual(16);
+      await page.locator('h1').hover();
+      await expect(canvas).toHaveCount(0);
     });
 
     test('opens photos in a larger view', async ({ page }) => {
