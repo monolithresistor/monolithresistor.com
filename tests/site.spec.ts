@@ -220,7 +220,7 @@ test.describe('site', () => {
         .filter((font) => font.status === 'loaded')
         .map((font) => font.family.replace(/["']/g, ''));
     });
-    expect(loaded).toEqual(expect.arrayContaining(['Jersey 10', 'VT323']));
+    expect(loaded).toEqual(expect.arrayContaining(['Concert One', 'Jersey 10', 'VT323']));
     expect(thirdParty).toEqual([]);
   });
 });

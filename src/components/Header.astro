@@ -107,14 +107,14 @@ const menu = (await getCollection('pages'))
   nav {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 6px;
+    gap: 4px;
     margin-left: -5px;
   }
 
   nav a {
-    padding: 0.15em 0.3em;
-    font-family: var(--font-heading);
-    font-size: clamp(14px, 4.6vw, 24px);
+    padding: 0.15em 0.28em;
+    font-family: var(--font-menu);
+    font-size: clamp(12px, 4vw, 24px);
     line-height: 1;
     text-transform: uppercase;
     text-decoration: none;
@@ -146,7 +146,7 @@ const menu = (await getCollection('pages'))
     }
 
     nav a {
-      font-size: 46px;
+      font-size: 40px;
     }
   }
 </style>

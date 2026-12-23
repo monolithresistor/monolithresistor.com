@@ -1,7 +1,9 @@
 ---
+import '@fontsource/concert-one/latin-400.css';
 import '@fontsource/jersey-10/latin-400.css';
 import '@fontsource/vt323/latin-400.css';
 import '../styles/global.css';
+import menuFont from '@fontsource/concert-one/files/concert-one-latin-400-normal.woff2?url';
 import headingFont from '@fontsource/jersey-10/files/jersey-10-latin-400-normal.woff2?url';
 import textFont from '@fontsource/vt323/files/vt323-latin-400-normal.woff2?url';
 import type { ImageMetadata } from 'astro';
@@ -61,6 +63,7 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site);
     <link rel="icon" href="/favicon-32x32.png" type="image/png" />
     <link rel="apple-touch-icon" href="/icons/icon-192x192.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preload" href={menuFont} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={headingFont} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={textFont} as="font" type="font/woff2" crossorigin />
   </head>

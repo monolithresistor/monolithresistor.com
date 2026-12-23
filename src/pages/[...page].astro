@@ -24,7 +24,7 @@ const { Content } = await render(page);
 <Layout title={title} description={description} color={color} image={hero?.image} hidden={hidden}>
   {hero && <Hero title={title} hero={hero} />}
   <div class="wrapper text">
-    {!hero && <AnsiTitle title={title} />}
+    {!hero && <AnsiTitle title={title} color={color} />}
     <Content />
     {contactForm && <ContactForm />}
   </div>
