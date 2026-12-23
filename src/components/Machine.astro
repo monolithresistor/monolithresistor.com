@@ -46,13 +46,13 @@ const rows = [
             <option selected>Electrostatic</option>
           </select>
         </label>
-        <p>Our track, played live in your browser. Mute the drums and turn the knobs.</p>
       </div>
       <canvas class="scope" width="96" height="32" aria-hidden="true"></canvas>
       <div class="readout">
         <span class="tempo">{song.bpm} BPM</span>
         <output aria-label="Bar">001/{String(song.bars).padStart(3, '0')}</output>
       </div>
+      <p class="about">Our track, played live in your browser. Mute the drums and turn the knobs.</p>
     </div>
 
     <div
@@ -431,14 +431,12 @@ const rows = [
   .transport {
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: 0 0.8rem;
+    gap: 0.5rem 0.8rem;
     align-items: center;
   }
 
   .play {
     display: grid;
-    grid-row: span 2;
-    align-self: start;
     place-items: center;
     width: 3.4rem;
     height: 3.4rem;
@@ -512,8 +510,10 @@ const rows = [
     pointer-events: none;
   }
 
-  .title p {
-    margin: 0.3rem 0 0;
+  /* Below the row of the button, the menu, the tempo and the bar */
+  .about {
+    grid-column: 1 / -1;
+    margin: 0;
     color: var(--dim);
     line-height: 1.05;
   }
@@ -529,8 +529,8 @@ const rows = [
   /* Tempo and bar */
   .readout {
     display: flex;
-    grid-column: 2;
-    gap: 0.8rem;
+    grid-column: 1 / -1;
+    gap: 1rem;
     justify-content: space-between;
     font-size: 1.4rem;
     font-variant-numeric: tabular-nums;
@@ -540,7 +540,7 @@ const rows = [
     color: var(--green);
   }
 
-  [data-failed] .title p::after {
+  [data-failed] .about::after {
     content: ' Sound did not start in this browser.';
     color: var(--white);
   }
@@ -701,13 +701,20 @@ const rows = [
     font-size: 0.9rem;
   }
 
+  /* A silver knob like those of the original machine: a cap on a wider skirt */
   .dial {
     position: relative;
-    /* Smaller on the narrowest phones */
-    width: min(2.4rem, 100%);
+    /* Smaller on the narrowest phones, with room for the scale around it */
+    width: min(2.4rem, 100% - 14px);
     aspect-ratio: 1;
-    border: 3px solid;
+    margin: 7px;
     border-radius: 50%;
+    background:
+      radial-gradient(circle at 50% 50%, transparent 0 56%, #55554f 57% 61%, transparent 62%),
+      radial-gradient(circle at 38% 30%, #fbfbf6, #cfcfc8 45%, #8f8f88 100%);
+    box-shadow:
+      inset 0 0 0 2px #3c3c38,
+      0 3px 0 #000;
     cursor: grab;
     touch-action: none;
   }
@@ -716,13 +723,31 @@ const rows = [
   .dial::before {
     content: '';
     position: absolute;
-    top: 0;
+    top: 6%;
     left: calc(50% - 2px);
     width: 4px;
-    height: 50%;
-    background: var(--accent);
+    height: 44%;
+    background: #111;
     transform: rotate(calc(var(--v) * 270deg - 135deg));
     transform-origin: 50% 100%;
+  }
+
+  /* Scale of eleven marks around the knob */
+  .dial::after {
+    content: '';
+    position: absolute;
+    inset: -7px;
+    border-radius: 50%;
+    background: repeating-conic-gradient(from -136.5deg, var(--white) 0 3deg, transparent 3deg 27deg);
+    -webkit-mask:
+      radial-gradient(closest-side, transparent 86%, #000 88%),
+      conic-gradient(from -137deg, #000 274deg, transparent 0);
+    -webkit-mask-composite: source-in;
+    mask:
+      radial-gradient(closest-side, transparent 86%, #000 88%),
+      conic-gradient(from -137deg, #000 274deg, transparent 0);
+    mask-composite: intersect;
+    pointer-events: none;
   }
 
   .dial input {
@@ -741,24 +766,28 @@ const rows = [
     outline-offset: 3px;
   }
 
+  /* Outside the scale */
+  .dial:has(:focus-visible) {
+    outline-offset: 9px;
+  }
+
   @container (min-width: 34rem) {
     .box {
       padding: 0.8rem 0.8rem 1.2rem;
     }
 
+    .readout {
+      grid-column: auto;
+    }
+
+    .transport {
+      grid-template-columns: auto 1fr auto;
+    }
+  }
+
+  @container (min-width: 44rem) {
     .scope {
       display: block;
-    }
-
-    .readout {
-      display: grid;
-      grid-column: 4;
-      gap: 0.2rem;
-      justify-items: end;
-    }
-
-    .play {
-      grid-row: auto;
     }
 
     .transport {
