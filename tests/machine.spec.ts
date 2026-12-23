@@ -25,7 +25,7 @@ test.describe('Player', () => {
     expect(await turn()).toBe('none');
     await track.click();
     await expect(track).toHaveAttribute('aria-expanded', 'true');
-    await expect(machine.getByRole('option')).toHaveText(['Electrostatic', 'Europa']);
+    await expect(machine.getByRole('option')).toHaveText(['Electrostatic', 'Europa', 'Trust Me I Am Doctor']);
     await expect(machine.getByRole('option', { name: 'Electrostatic' })).toBeFocused();
     await expect.poll(turn).toBe('matrix(0, 1, -1, 0, 0, 0)');
 
@@ -62,6 +62,13 @@ test.describe('Player', () => {
       ...['bd', 'sd', 'ch', 'sh', 'rs'].map((drum) => `/europa/${drum}.wav`),
       // The loop of the sampler
       '/europa/piano.flac',
+      // The two kits of the third track, and the loops of its samplers
+      ...['bd', 'oh', 'sh', 'ch', 'rd', 'tm', 'lt'].flatMap((drum) => [
+        `/trustmeiamdoctor/${drum}.wav`,
+        `/trustmeiamdoctor/tr808/${drum}.wav`,
+      ]),
+      '/trustmeiamdoctor/piano.flac',
+      '/trustmeiamdoctor/vocal.flac',
     ];
     for (const sample of samples) {
       const response = await request.get(sample);
@@ -182,6 +189,45 @@ test.describe('Player', () => {
     await page.locator('.machine .chosen').click();
     await page.locator('.machine [role="option"][data-song="europa"]').click();
     await expect(master.getByRole('button', { name: 'Comp' })).toHaveAttribute('aria-pressed', 'true');
+    expect(errors).toEqual([]);
+  });
+
+  test('third track has a choice of drum kits, an organ and a sampler for speech', async ({ page }) => {
+    await page.goto('/');
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const machine = page.locator('.machine');
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Trust Me I Am Doctor' }).click();
+    const deck = machine.locator('[data-deck="trustmeiamdoctor"]');
+    await expect(deck).toBeVisible();
+    await expect(machine.locator('.tempo')).toHaveText('160 BPM');
+    await expect(deck.locator('h3')).toHaveText([
+      /Drums/,
+      /Synth\s+Bass/,
+      /Synth\s+Lead/,
+      /Supernova\s+Organ/,
+      /Sampler\s+Piano/,
+      /Sampler\s+Vocal/,
+    ]);
+
+    // The drum machine is a TR-909 that can be changed for a TR-808
+    const kits = deck.locator('[data-track="drums"]').getByRole('group', { name: 'Kit' });
+    await expect(kits.getByRole('button')).toHaveText(['TR-909', 'TR-808']);
+    await expect(kits.getByRole('button', { name: 'TR-909' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      deck.locator('[data-synth="organ"]').getByRole('group', { name: 'Sound' }).getByRole('button')
+    ).toHaveText(['Drawbar', 'House', 'Perc']);
+    // The speech has the filter of a DJ mixer
+    for (const knob of ['Cutoff', 'Reso', 'Comp', 'Delay']) {
+      await expect(deck.locator('[data-synth="vocal"]').getByRole('slider', { name: knob })).toHaveCount(1);
+    }
+
+    await machine.getByRole('button', { name: 'Play Trust Me I Am Doctor' }).click();
+    await expect(deck.locator('.now').first()).toBeVisible();
+    await kits.getByRole('button', { name: 'TR-808' }).click();
+    await expect(kits.getByRole('button', { name: 'TR-808' })).toHaveAttribute('aria-pressed', 'true');
+    await page.waitForTimeout(600);
     expect(errors).toEqual([]);
   });
 

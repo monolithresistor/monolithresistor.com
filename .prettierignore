@@ -5,3 +5,4 @@ playwright-report/
 package-lock.json
 src/data/electrostatic.json
 src/data/europa.json
+src/data/trustmeiamdoctor.json

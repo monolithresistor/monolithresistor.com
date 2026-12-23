@@ -173,6 +173,23 @@ const decks = songs.map((song) => {
                     {patternName(track, 0)}
                   </span>
                 </div>
+                {track.kits && (
+                  <div class="row" role="group" aria-label={SOUNDS.drums.group}>
+                    <span class="label">{SOUNDS.drums.label}</span>
+                    <div class="pair">
+                      {track.kits.map((kit, index) => (
+                        <button
+                          class="wave"
+                          type="button"
+                          aria-pressed={index === 0 ? 'true' : 'false'}
+                          data-wave={kit}
+                        >
+                          {SOUNDS.drums.options[kit as keyof typeof SOUNDS.drums.options]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {track.sounds.map((sound) => (
                   <div class="row">
                     <button class="switch" type="button" aria-pressed="true" data-drum={sound.id}>
@@ -503,7 +520,10 @@ const decks = songs.map((song) => {
 
     function choose(option: HTMLElement) {
       for (const other of options) other.ariaSelected = String(other === option);
-      chosen.querySelector('.name')!.textContent = option.textContent!.trim();
+      const title = option.textContent!.trim();
+      chosen.querySelector('.name')!.textContent = title;
+      // A long name is written smaller, so that all of it fits
+      chosen.classList.toggle('long', title.length > 12);
       openTracks(false);
       chosen.focus();
       select(songs.find(({ id }) => id === option.dataset.song)!);
@@ -765,6 +785,10 @@ const decks = songs.map((song) => {
     /* The letters reach a little over the left edge of their box and stop short of the right edge */
     margin: 0 -0.03em 0 0.02em;
     white-space: nowrap;
+  }
+
+  .chosen.long .name {
+    font-size: 0.55em;
   }
 
   .chosen:hover {
