@@ -20,7 +20,9 @@ interface Frontmatter {
 const pages = readdirSync(dir, { recursive: true, encoding: 'utf8' })
   .filter((file) => file.endsWith('.md'))
   .map((file) => {
-    const [, frontmatter, body] = readFileSync(`${dir}/${file}`, 'utf8').split(/^---\r?$/m);
+    // The text can have more lines of ---
+    const [, frontmatter, ...parts] = readFileSync(`${dir}/${file}`, 'utf8').split(/^---\r?$/m);
+    const body = parts.join('');
     const id = file.replaceAll('\\', '/').replace(/\.md$/, '');
     return {
       path: id === 'index' ? '/' : `/${id}/`,
@@ -154,7 +156,7 @@ test.describe('site', () => {
     const footer = page.locator('footer');
     const inMenu = async () => {
       const box = (await footer.boundingBox())!;
-      return box.x === 0 && box.x + box.width <= 260 && Math.round(box.y + box.height) === 720;
+      return box.x === 0 && box.x + box.width <= 300 && Math.round(box.y + box.height) === 720;
     };
     expect(await inMenu()).toBe(true);
     await page.evaluate(() => scrollTo(0, 300));
@@ -181,6 +183,21 @@ test.describe('site', () => {
       }
     });
   }
+
+  test('lines between the sections of the front page are as wide as the text', async ({ page }) => {
+    await page.goto('/');
+    for (const width of [375, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const lines = page.locator('.text hr');
+      await expect(lines).toHaveCount((await page.locator('.text h2').count()) - 1);
+      const text = (await page.locator('.text').boundingBox())!;
+      for (const line of await lines.all()) {
+        const box = (await line.boundingBox())!;
+        expect(box.width).toBeGreaterThan(text.width * 0.85);
+        expect(box.x + box.width).toBeLessThan(width);
+      }
+    }
+  });
 
   test('menu shows static under the mouse', async ({ page }) => {
     await page.goto('/');

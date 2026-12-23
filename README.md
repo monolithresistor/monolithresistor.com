@@ -39,6 +39,8 @@ hidden: true # asks search engines not to list the page
 ---
 ```
 
+In the text, a line with only `---` draws a line across the page. Leave an empty line above it, or the text above becomes a heading.
+
 A mistake in the settings stops the build with a message that names the file and the setting.
 
 ## Look

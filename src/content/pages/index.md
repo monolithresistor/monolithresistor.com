@@ -16,9 +16,13 @@ Monolith Resistor is an electronic music band from Helsinki, Finland. The main m
 
 Please visit our [SoundCloud](https://soundcloud.com/monolithresistor), [iTunes](https://itunes.apple.com/fi/artist/monolith-resistor/id677928315), [Spotify](https://open.spotify.com/artist/3xLA7tNjWGnR5AkgkAVbQN) and [YouTube](https://www.youtube.com/channel/UC76kfiLvMH6pgyf7oGuWsMg) -pages to check out our music - or use the SoundCloud integrated player widgets in the [Albums](/albums/) page, and see our gigs in the [Videos](/videos/) page!
 
+---
+
 ## Website updated
 
 Website was renewed a little bit (as for 23.12.2026).
+
+---
 
 ## Aksu rules forever and on...
 

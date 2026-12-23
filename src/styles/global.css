@@ -8,6 +8,8 @@
 
   --grey: #1c1c1c;
 
+  /* The menu on the left on wide screens */
+  --menu-width: 300px;
   --padding: 16px;
   --padding-left: var(--padding);
   /* Width of the pixels into which the menu dissolves */
@@ -36,7 +38,7 @@
 
   body {
     display: grid;
-    grid-template-columns: 260px minmax(0, 1fr);
+    grid-template-columns: var(--menu-width) minmax(0, 1fr);
   }
 
   main,
@@ -67,7 +69,7 @@ body {
 body::before {
   content: '';
   position: absolute;
-  inset: 0 auto 0 260px;
+  inset: 0 auto 0 var(--menu-width);
   z-index: 1;
   display: none;
   width: var(--dither);
@@ -145,6 +147,17 @@ h2 {
 
 p {
   margin: 0 0 1em;
+}
+
+/* A line of --- in Markdown */
+hr {
+  margin: 2.5rem 0;
+  border: 0;
+  border-top: 6px double var(--white);
+}
+
+hr + h2 {
+  margin-top: 0;
 }
 
 a {
