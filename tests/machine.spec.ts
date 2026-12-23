@@ -25,7 +25,12 @@ test.describe('Player', () => {
     expect(await turn()).toBe('none');
     await track.click();
     await expect(track).toHaveAttribute('aria-expanded', 'true');
-    await expect(machine.getByRole('option')).toHaveText(['Electrostatic', 'Europa', 'Trust Me I Am Doctor']);
+    await expect(machine.getByRole('option')).toHaveText([
+      'Electrostatic',
+      'Europa',
+      'Trust Me I Am Doctor',
+      'Bring Here',
+    ]);
     await expect(machine.getByRole('option', { name: 'Electrostatic' })).toBeFocused();
     await expect.poll(turn).toBe('matrix(0, 1, -1, 0, 0, 0)');
 
@@ -69,6 +74,8 @@ test.describe('Player', () => {
       ]),
       '/trustmeiamdoctor/piano.flac',
       '/trustmeiamdoctor/vocal.flac',
+      ...['bd', 'sd', 'ch', 'oh'].map((drum) => `/bringhere/${drum}.wav`),
+      '/bringhere/guitar.flac',
     ];
     for (const sample of samples) {
       const response = await request.get(sample);
@@ -234,6 +241,45 @@ test.describe('Player', () => {
     await expect(deck.locator('.now').first()).toBeVisible();
     await kits.getByRole('button', { name: 'TR-808' }).click();
     await expect(kits.getByRole('button', { name: 'TR-808' })).toHaveAttribute('aria-pressed', 'true');
+    await page.waitForTimeout(600);
+    expect(errors).toEqual([]);
+  });
+
+  test('fourth track has an arpeggio and a sampler that loops a guitar', async ({ page }) => {
+    await page.goto('/');
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const machine = page.locator('.machine');
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Bring Here' }).click();
+    const deck = machine.locator('[data-deck="bringhere"]');
+    await expect(deck).toBeVisible();
+    await expect(machine.locator('.tempo')).toHaveText('128 BPM');
+    await expect(deck.locator('h3')).toHaveText([
+      /TR-909\s+Drums/,
+      /TB-303\s+Bass/,
+      /TB-303\s+Lead/,
+      /JP-8000\s+Arp/,
+      /Sampler\s+Guitar/,
+    ]);
+    await expect(
+      deck.locator('[data-synth="jp8000"]').getByRole('group', { name: 'Sound' }).getByRole('button')
+    ).toHaveText(['Supersaw', 'Pulse', 'Octave']);
+    const arp = deck.locator('[data-synth="jp8000"]');
+    for (const knob of ['Cutoff', 'Reso', 'Atk', 'Rel', 'Delay']) {
+      await expect(arp.getByRole('slider', { name: knob })).toHaveCount(1);
+    }
+    await expect(arp.getByRole('slider', { name: 'Duck' })).toHaveCount(0);
+    // The guitar has the filter of a DJ mixer, an envelope, a compressor and an enhancer
+    const guitar = deck.locator('[data-synth="guitar"]');
+    await expect(guitar.getByRole('slider')).toHaveCount(5);
+    for (const knob of ['Cutoff', 'Atk', 'Rel', 'Comp', 'Enh']) {
+      await expect(guitar.getByRole('slider', { name: knob })).toHaveCount(1);
+    }
+
+    await machine.getByRole('button', { name: 'Play Bring Here' }).click();
+    await expect(deck.locator('.now').first()).toBeVisible();
+    await deck.locator('[data-synth="jp8000"]').getByRole('button', { name: 'Pulse' }).click();
     await page.waitForTimeout(600);
     expect(errors).toEqual([]);
   });
