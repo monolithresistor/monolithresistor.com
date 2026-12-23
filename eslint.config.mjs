@@ -1,14 +1,9 @@
-import reactHooks from 'eslint-plugin-react-hooks';
+import astro from 'eslint-plugin-astro';
+import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
-export default tseslint.config(
-  { ignores: ['public/', '.cache/', 'test-results/'] },
-  ...tseslint.configs.recommended,
-  reactHooks.configs.flat.recommended,
-  {
-    rules: {
-      '@typescript-eslint/no-explicit-any': 'off',
-      '@typescript-eslint/no-empty-object-type': ['error', { allowInterfaces: 'with-single-extends' }],
-    },
-  }
+export default defineConfig(
+  { ignores: ['dist/', '.astro/', 'test-results/', 'playwright-report/'] },
+  tseslint.configs.recommended,
+  astro.configs.recommended
 );

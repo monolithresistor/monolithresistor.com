@@ -1,0 +1,40 @@
+---
+// Every Markdown file in src/content/pages becomes a page: contact.md is /contact/
+import { getCollection, render } from 'astro:content';
+import ContactForm from '../components/ContactForm.astro';
+import Gallery from '../components/Gallery.astro';
+import Hero from '../components/Hero.astro';
+import Player from '../components/Player.astro';
+import Layout from '../layouts/Layout.astro';
+
+export async function getStaticPaths() {
+  const pages = await getCollection('pages');
+  return pages.map((page) => ({
+    params: { page: page.id === 'index' ? undefined : page.id },
+    props: { page },
+  }));
+}
+
+const { page } = Astro.props;
+const { title, description, hero, players, gallery, contactForm, hidden } = page.data;
+const { Content } = await render(page);
+---
+
+<Layout title={title} description={description} image={hero?.image} hidden={hidden}>
+  {hero && <Hero title={title} hero={hero} />}
+  <div class="wrapper text">
+    {!hero && <h1>{title}</h1>}
+    <Content />
+    {contactForm && <ContactForm />}
+  </div>
+  {gallery.length > 0 && <Gallery photos={gallery} />}
+  {players.map((player) => (
+    <Player {...player} />
+  ))}
+</Layout>
+
+<style is:global>
+  .text h2:not(:first-child) {
+    margin-top: calc(1rem + 2 * var(--padding) + 0.83em);
+  }
+</style>
