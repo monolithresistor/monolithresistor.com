@@ -51,6 +51,9 @@ const FullWidthIframe = styled.iframe`
   border: 0;
 `;
 
+// YouTube refuses to play (error 153) without a referrer, and Gatsby's default headers on Netlify remove it
+const referrerPolicy = 'strict-origin-when-cross-origin';
+
 const Iframe = ({
   iframe_title: heading,
   iframe_link: link,
@@ -70,7 +73,7 @@ const Iframe = ({
         <Title>
           <TitleContent>{title}</TitleContent>
         </Title>
-        <FullWidthIframe src={url} title={title} />
+        <FullWidthIframe src={url} title={title} referrerPolicy={referrerPolicy} />
       </>
     );
   }
@@ -78,7 +81,7 @@ const Iframe = ({
   return (
     <Wrapper>
       <Title>{title}</Title>
-      <FixedHeightIframe src={url} title={title} $height={height ?? 250} />
+      <FixedHeightIframe src={url} title={title} referrerPolicy={referrerPolicy} $height={height ?? 250} />
     </Wrapper>
   );
 };

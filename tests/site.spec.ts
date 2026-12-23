@@ -79,6 +79,19 @@ test.describe('content', () => {
     expect(rendered).toEqual(expected.map((s) => ({ title: s.iframe_title, src: s.iframe_link.url })));
   });
 
+  // YouTube shows error 153 without a referrer. Hosting headers can remove it, so run this against previews too.
+  test('embeds are requested with the site as referrer', async ({ page, baseURL }) => {
+    const referrers: (string | undefined)[] = [];
+    page.on('request', (request) => {
+      if (/youtube\.com|soundcloud\.com/.test(request.url())) {
+        referrers.push(request.headers().referer);
+      }
+    });
+    await page.goto('/');
+    const expected = slices('iframe').map(() => `${new URL(baseURL!).origin}/`);
+    await expect.poll(() => referrers).toEqual(expected);
+  });
+
   test('content is in the server-rendered HTML', async ({ request }) => {
     const html = await (await request.get('/')).text();
     for (const { heading } of slices('heading_and_text')) {
