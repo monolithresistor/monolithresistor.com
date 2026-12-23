@@ -19,5 +19,5 @@ const Page = ({ pageContext: { page } }: PageProps<object, PageContext>) => (
 export default Page;
 
 export const Head = ({ location, pageContext: { page } }: HeadProps<object, PageContext>) => (
-  <Seo title={page.title} description={page.description} pathname={location.pathname} />
+  <Seo title={page.title} description={page.description} imageUrl={page.image.url} pathname={location.pathname} />
 );

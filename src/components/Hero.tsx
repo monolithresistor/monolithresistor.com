@@ -31,7 +31,10 @@ const Image = styled.div<{ $url?: string | null }>`
   }
 `;
 
-const Title = styled.div`
+const Title = styled.h1`
+  margin: 0;
+  font-family: ${props => props.theme.fontFamilies.text};
+  font-weight: normal;
   position: absolute;
   display: inline-block;
   text-align: right;
