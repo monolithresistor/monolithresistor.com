@@ -71,10 +71,10 @@ Use the Node version in `.node-version` (`fnm use`).
 The front page has a player that plays our tracks in the browser with drum machines and synthesizers. A menu chooses the track. The drums can be switched off one by one, and every instrument has its own knobs.
 
 - **Tracks:** each track is one file in `src/data`, such as `src/data/europa.json`. It lists the machines of the track, and for every bar the drum hits, the notes or chords of each instrument, and how far its filter is open. The notes were worked out from the multitrack recordings by a program, so some of them can differ from the original.
-- **Samples:** `public/<track>` has one sample of each drum, cut from the drum track. A sampler plays a loop from there too: the piano of Europa is eight bars of the piano track.
-- **Sound:** `src/scripts/player.ts` builds the machines with the Web Audio API of the browser. It has five kinds of instrument: `tb303`, `bass`, `lead`, `sampler` and `strings`. Each machine in a track file names its kind, and sets its loudness, its filter and where its knobs are at first. Some kinds have a switch between sounds, such as the sawtooth and square wave of the TB-303. Every track plays through the same master bus, which has a compressor and a tape saturation that the listener can switch on.
+- **Samples:** `public/<track>` has one sample of each drum, cut from the drum track. A sampler plays a loop from there too: the piano of Europa is eight bars of the piano track. A drum machine can have a second kit in a folder of its own, such as `public/trustmeiamdoctor/tr808`. The kits of Trust Me I Am Doctor are single hits of a TR-909 and a TR-808, and its patterns were worked out from the drum track.
+- **Sound:** `src/scripts/player.ts` builds the machines with the Web Audio API of the browser. It has seven kinds of instrument: `tb303`, `bass`, `lead`, `strings`, `organ`, `sampler` and `vox`, a sampler for speech. Each machine in a track file names its kind, and sets its loudness, its filter and where its knobs are at first. Some kinds have a switch between sounds, such as the sawtooth and square wave of the TB-303. Every track plays through the same master bus, which has a compressor and a tape saturation that the listener can switch on.
 - **Looks:** `src/components/Machine.astro` draws the panels from the track files.
 
 To add a track, add its file to `src/data` and its samples to `public`, and list it in `songs` in `src/scripts/player.ts`.
 
-The multitrack recordings themselves (the `.wav` files in the root folder) are not part of the site and Git ignores them.
+The multitrack recordings themselves are not part of the site. They are kept in the `work` folder, which Git ignores.

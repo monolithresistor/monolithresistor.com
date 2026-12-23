@@ -6,6 +6,7 @@ import {
   MASTERING,
   SOUNDS,
   STEPS,
+  type Wave,
   VOICES,
   defaults,
   patternName,
@@ -173,6 +174,23 @@ const decks = songs.map((song) => {
                     {patternName(track, 0)}
                   </span>
                 </div>
+                {track.kits && (
+                  <div class="row" role="group" aria-label={SOUNDS.drums.group}>
+                    <span class="label">{SOUNDS.drums.label}</span>
+                    <div class="pair">
+                      {track.kits.map((kit, index) => (
+                        <button
+                          class="wave"
+                          type="button"
+                          aria-pressed={index === 0 ? 'true' : 'false'}
+                          data-wave={kit}
+                        >
+                          {SOUNDS.drums.options[kit as keyof typeof SOUNDS.drums.options]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {track.sounds.map((sound) => (
                   <div class="row">
                     <button class="switch" type="button" aria-pressed="true" data-drum={sound.id}>
@@ -210,16 +228,18 @@ const decks = songs.map((song) => {
                   <div class="row" role="group" aria-label={soundsOf(track.voice)!.group}>
                     <span class="label">{soundsOf(track.voice)!.label}</span>
                     <div class="pair">
-                      {Object.entries(soundsOf(track.voice)!.options).map(([wave, name]) => (
-                        <button
-                          class="wave"
-                          type="button"
-                          aria-pressed={settings[track.id].wave === wave ? 'true' : 'false'}
-                          data-wave={wave}
-                        >
-                          {name}
-                        </button>
-                      ))}
+                      {(Object.entries(soundsOf(track.voice)!.options) as [Wave, string][])
+                        .filter(([wave]) => !track.choices || track.choices.includes(wave))
+                        .map(([wave, name]) => (
+                          <button
+                            class="wave"
+                            type="button"
+                            aria-pressed={settings[track.id].wave === wave ? 'true' : 'false'}
+                            data-wave={wave}
+                          >
+                            {name}
+                          </button>
+                        ))}
                     </div>
                   </div>
                 )}
@@ -503,7 +523,10 @@ const decks = songs.map((song) => {
 
     function choose(option: HTMLElement) {
       for (const other of options) other.ariaSelected = String(other === option);
-      chosen.querySelector('.name')!.textContent = option.textContent!.trim();
+      const title = option.textContent!.trim();
+      chosen.querySelector('.name')!.textContent = title;
+      // A long name is written smaller, so that all of it fits
+      chosen.classList.toggle('long', title.length > 12);
       openTracks(false);
       chosen.focus();
       select(songs.find(({ id }) => id === option.dataset.song)!);
@@ -728,8 +751,6 @@ const decks = songs.map((song) => {
   .track {
     position: relative;
     display: block;
-    width: fit-content;
-    max-width: 100%;
   }
 
   .chosen,
@@ -753,7 +774,9 @@ const decks = songs.map((song) => {
     display: flex;
     gap: var(--room);
     align-items: center;
-    max-width: 100%;
+    justify-content: space-between;
+    /* As wide as the room beside the play button */
+    width: 100%;
     /* As tall as the play button beside it */
     height: var(--tall);
     padding: 0 var(--room);
@@ -765,6 +788,10 @@ const decks = songs.map((song) => {
     /* The letters reach a little over the left edge of their box and stop short of the right edge */
     margin: 0 -0.03em 0 0.02em;
     white-space: nowrap;
+  }
+
+  .chosen.long .name {
+    font-size: 0.55em;
   }
 
   .chosen:hover {
@@ -851,10 +878,21 @@ const decks = songs.map((song) => {
   .readout {
     display: flex;
     grid-column: 1 / -1;
-    gap: 1rem;
-    justify-content: space-between;
+    gap: 0.8rem;
     font-size: 1.4rem;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* The tempo and the bar are in boxes like that of the menu */
+  .readout > * {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    /* As tall as the play button and the menu */
+    height: var(--tall);
+    padding: 0 0.7rem;
+    border: 3px solid var(--white);
+    white-space: nowrap;
   }
 
   .tempo {
@@ -1193,6 +1231,11 @@ const decks = songs.map((song) => {
       grid-column: auto;
     }
 
+    /* The menu is at its narrowest where the tempo and the bar have just come beside it */
+    .chosen.long .name {
+      font-size: min(0.55em, 2.3cqi);
+    }
+
     /* The master switches sit under the tempo, beside the words */
     .about {
       grid-column: 1 / -2;
@@ -1220,6 +1263,13 @@ const decks = songs.map((song) => {
 
     .transport {
       grid-template-columns: auto 1fr auto auto;
+    }
+  }
+
+  /* A long name fits at its full size once the menu is wide */
+  @container (min-width: 56rem) {
+    .chosen.long .name {
+      font-size: 1em;
     }
   }
 

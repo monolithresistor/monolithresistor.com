@@ -3,23 +3,49 @@
 // public/<song> the drum samples. Both were taken from the band's own multitrack recordings.
 import electrostatic from '../data/electrostatic.json';
 import europa from '../data/europa.json';
+import trustmeiamdoctor from '../data/trustmeiamdoctor.json';
 
 export const STEPS = 16;
 /** The sounds that an instrument can be switched between, and the name of the switch */
 export const SOUNDS = {
   tb303: { label: 'Wave', group: 'Waveform', options: { sawtooth: 'Saw', square: 'Square' } },
-  bass: { label: 'Sound', group: 'Sound', options: { perc: 'Perc', fm: 'FM', saw: 'Saw' } },
+  bass: {
+    label: 'Sound',
+    group: 'Sound',
+    options: { perc: 'Perc', fm: 'FM', saw: 'Saw', sqr: 'Square', reso: 'Reso' },
+  },
   lead: {
     label: 'Sound',
     group: 'Sound',
-    options: { pluck: 'Pluck', square: 'Square', supersaw: 'Supersaw' },
+    options: {
+      pluck: 'Pluck',
+      square: 'Square',
+      supersaw: 'Supersaw',
+      soft: 'Soft',
+      sine: 'Sine',
+      hollow: 'Hollow',
+    },
   },
   strings: { label: 'Sound', group: 'Sound', options: { analog: 'Analog', pulse: 'Pulse', choir: 'Choir' } },
   sampler: { label: 'Sound', group: 'Sound', options: { house: 'House' } },
+  organ: {
+    label: 'Sound',
+    group: 'Sound',
+    options: { drawbar: 'Drawbar', houseorgan: 'House', percorgan: 'Perc' },
+  },
+  vox: { label: 'Sound', group: 'Sound', options: { speech: 'Speech' } },
+  drums: { label: 'Kit', group: 'Kit', options: { tr909: 'TR-909', tr808: 'TR-808' } },
 } as const;
 type Options<Voice extends keyof typeof SOUNDS> = keyof (typeof SOUNDS)[Voice]['options'];
 export type Wave =
-  Options<'tb303'> | Options<'bass'> | Options<'lead'> | Options<'strings'> | Options<'sampler'>;
+  | Options<'tb303'>
+  | Options<'bass'>
+  | Options<'lead'>
+  | Options<'strings'>
+  | Options<'sampler'>
+  | Options<'organ'>
+  | Options<'vox'>
+  | Options<'drums'>;
 
 export const KNOB_NAMES = {
   cutoff: 'Cutoff',
@@ -45,6 +71,9 @@ export const VOICES = {
   bass: ['cutoff', 'resonance', 'env', 'sub', 'delay'],
   lead: ['cutoff', 'resonance', 'env', 'decay', 'delay'],
   sampler: ['bright', 'enhance', 'comp', 'delay'],
+  organ: ['bright', 'enhance', 'attack', 'release', 'delay'],
+  // A sampler for speech: its filter is the one of a DJ mixer
+  vox: ['cutoff', 'resonance', 'comp', 'delay'],
   strings: ['bright', 'enhance', 'attack', 'release', 'duck'],
 } as const satisfies Record<string, readonly Knob[]>;
 
@@ -78,6 +107,11 @@ interface Base {
 export interface DrumTrack extends Base {
   kind: 'drums';
   sounds: { id: string; label: string }[];
+  /**
+   * The kits that the machine can be switched between, the one of the recording first. The
+   * samples of the others are in a folder of their own: public/<song>/<kit>/<sound>.wav.
+   */
+  kits?: Wave[];
   /** Loudness of each sound on each step, as a string of 0 to 9 */
   patterns: Record<string, string>[];
 }
@@ -90,6 +124,8 @@ interface Instrument extends Base {
   knobs: Partial<Record<Knob, number>>;
   /** How far the filter is opened in each bar of the recording, in cents */
   cut: number[];
+  /** The sounds that the switch of this machine offers, all of those of its kind when left out */
+  choices?: Wave[];
   /** Loudness of each bar of the recording, 1 when left out */
   level?: number[];
   /** The sound in the recording, of an instrument that has a switch for its sound */
@@ -107,7 +143,9 @@ export interface MonoTrack extends Instrument {
 
 export interface PolyTrack extends Instrument {
   kind: 'poly';
-  voice: 'sampler' | 'strings';
+  voice: 'sampler' | 'strings' | 'organ' | 'vox';
+  /** How late the odd steps are played, as a part of a step: 0.5 is halfway to the next one */
+  swing?: number;
   /**
    * A loop of this many bars that the sampler plays from public/<song>/<file>.flac. Its first
    * bar is bar `from` of the song. The chords are then only shown, and open the filter.
@@ -128,11 +166,13 @@ export interface Song {
   id: string;
   title: string;
   bpm: number;
+  /** Loudness of the whole track against the others, 1 when left out */
+  gain?: number;
   bars: number;
   tracks: Track[];
 }
 
-export const songs = [electrostatic, europa] as unknown as Song[];
+export const songs = [electrostatic, europa, trustmeiamdoctor] as unknown as Song[];
 
 /** Length of a sixteenth note in seconds */
 export const stepLength = (song: Song) => 60 / song.bpm / 4;
@@ -153,7 +193,7 @@ export const defaults = (song: Song): Settings =>
       track.id,
       {
         on: true,
-        wave: track.kind === 'drums' ? undefined : track.wave,
+        wave: track.kind === 'drums' ? track.kits?.[0] : track.wave,
         knobs: track.kind === 'drums' ? {} : { ...track.knobs },
         sounds: track.kind === 'drums' ? Object.fromEntries(track.sounds.map(({ id }) => [id, true])) : {},
       },
@@ -218,7 +258,12 @@ export async function loadSamples(context: BaseAudioContext, song: Song): Promis
   // The hits of the drum machines, and the loops of the samplers
   const files = song.tracks.flatMap((track) =>
     track.kind === 'drums'
-      ? track.sounds.map(({ id }) => [id, `${id}.wav`])
+      ? [
+          ...track.sounds.map(({ id }) => [id, `${id}.wav`]),
+          ...(track.kits ?? [])
+            .slice(1)
+            .flatMap((kit) => track.sounds.map(({ id }) => [`${kit}/${id}`, `${kit}/${id}.wav`])),
+        ]
       : track.kind === 'poly' && track.sample
         ? [[track.sample.file, `${track.sample.file}.flac`]]
         : []
@@ -247,6 +292,9 @@ const SHAPES: Partial<Record<Wave, OscillatorType>> = {
   sawtooth: 'sawtooth',
   square: 'square',
   fm: 'sine',
+  sine: 'sine',
+  sqr: 'square',
+  reso: 'sawtooth',
   saw: 'sawtooth',
   pluck: 'sawtooth',
   supersaw: 'sawtooth',
@@ -257,12 +305,18 @@ const LEVELS: Partial<Record<Wave, number>> = {
   saw: 1.07,
   square: 0.71,
   supersaw: 0.45,
+  hollow: 0.97,
+  sqr: 0.84,
+  reso: 0.96,
   pulse: 1.64,
   choir: 1.91,
 };
 
 /** Loudness of the sub of the bass when its knob is fully open */
 const SUB = 1.6;
+
+/** Sounds of the lead that are held and glide slowly from note to note, where the others are plucked */
+const SMOOTH: Wave[] = ['soft', 'sine', 'hollow'];
 
 const frequencyOf = (note: number) => 440 * 2 ** ((note - 69) / 12);
 const softClip = new Float32Array(1025).map((_, index) => Math.tanh((index / 512 - 1) * 2.5));
@@ -424,6 +478,18 @@ function createMono(
   for (const oscillator of extras) oscillator.connect(wide);
   wide.connect(strip.input);
 
+  // Sounds that are neither a plain waveform nor made by FM, as the loudness of their overtones.
+  // The soft one is the lead of Trust Me I Am Doctor as it was measured from the recording.
+  const tables: Partial<Record<Wave, PeriodicWave>> = {
+    soft: waveOf(context, [1, 0.28, 0.14, 0.056, 0.035, 0.022, 0.013]),
+    hollow: waveOf(context, [1, 0, 0.45, 0, 0.25, 0, 0.12, 0, 0.06]),
+  };
+  const vibrato = new OscillatorNode(context, { frequency: 5.4 });
+  const waver = new GainNode(context, { gain: 0 });
+  vibrato.connect(waver);
+  for (const oscillator of oscillators) waver.connect(oscillator.detune);
+  vibrato.start();
+
   function voice(wave: Wave) {
     sound = wave;
     wide.gain.setTargetAtTime(
@@ -432,9 +498,14 @@ function createMono(
       0.015
     );
     for (const oscillator of oscillators) {
-      if (wave === 'perc') oscillator.setPeriodicWave(organ);
+      const table = wave === 'perc' ? organ : tables[wave];
+      if (table) oscillator.setPeriodicWave(table);
       else oscillator.type = SHAPES[wave] ?? 'sawtooth';
     }
+    // The sine wavers like a voice, the soft sound only a little
+    waver.gain.setTargetAtTime(wave === 'sine' ? 14 : wave === 'soft' ? 4 : 0, context.currentTime, 0.015);
+    // The Reso bass has its filter closed further, where its resonance sings
+    if (track.voice === 'bass') strip.tilt(wave === 'reso' ? -700 : 0);
   }
   voice(sound);
 
@@ -484,7 +555,7 @@ function createMono(
       if (slide) {
         // The pitch glides and the note is not struck again
         for (const oscillator of [...oscillators, modulator, ...extras]) {
-          oscillator.frequency.setTargetAtTime(frequency, time, 0.02);
+          oscillator.frequency.setTargetAtTime(frequency, time, SMOOTH.includes(sound) ? 0.035 : 0.02);
         }
         for (const oscillator of subs) oscillator.frequency.setTargetAtTime(below(frequency), time, 0.02);
       } else {
@@ -502,7 +573,7 @@ function createMono(
           // The supersaw and the square wave stay louder after the strike than the pluck
           amplifier.gain.setTargetAtTime(1, time, 0.003);
           amplifier.gain.setTargetAtTime(
-            sound === 'supersaw' ? 0.5 : sound === 'square' ? 0.3 : 0.1,
+            SMOOTH.includes(sound) ? 0.85 : sound === 'supersaw' ? 0.5 : sound === 'square' ? 0.3 : 0.1,
             time + 0.015,
             0.12 + values.decay * 1.1
           );
@@ -516,7 +587,7 @@ function createMono(
     },
 
     stop(time) {
-      for (const source of [...oscillators, modulator, ...subs, ...extras, ...strip.sources])
+      for (const source of [...oscillators, modulator, ...subs, ...extras, vibrato, ...strip.sources])
         source.stop(time);
     },
   };
@@ -614,6 +685,13 @@ function createPoly(
     context,
     Array.from({ length: 40 }, (_, index) => Math.sin((index + 1) * Math.PI * 0.22) / (index + 1))
   );
+  // The organs: the drawbars of each as the loudness of the overtones
+  const organs: Partial<Record<Wave, PeriodicWave>> = {
+    drawbar: waveOf(context, [1, 0.8, 0.5, 0.35, 0, 0.25, 0, 0.2]),
+    houseorgan: waveOf(context, [1, 0.55, 0.08, 0.3, 0, 0, 0, 0.06]),
+    percorgan: waveOf(context, [1, 0.25, 0.6, 0.1]),
+  };
+  const organ = track.voice === 'organ';
   let sound = settings.wave ?? track.wave ?? 'analog';
 
   function voice(wave: Wave, time: number) {
@@ -697,6 +775,8 @@ function createPoly(
         if (track.sample && pattern.c.some(Boolean)) playLoop(bar, time);
       }
       if (!pattern.c[index]) return;
+      // The odd steps of a track that swings come late
+      if (index % 2) time += (track.swing ?? 0) * step;
 
       if (track.sample) {
         // Every chord opens the filter as far as the envelope knob says
@@ -709,7 +789,7 @@ function createPoly(
       const velocity = pattern.v ? Number(pattern.v[index]) / 8 : 1;
       const choir = sound === 'choir';
       // A choir comes in more slowly than strings
-      const attack = (0.02 + values.attack * 0.6) * (choir ? 1.6 : 1) + (choir ? 0.06 : 0);
+      const attack = (organ ? 0.004 : 0.02) + values.attack * 0.6 * (choir ? 1.6 : 1) + (choir ? 0.06 : 0);
       const release = 0.04 + values.release * 0.6;
       for (const written of track.chords[pattern.c[index] - 1]) {
         // Nobody sings as low as the bass note of the strings
@@ -718,18 +798,21 @@ function createPoly(
         const gain = new GainNode(context, { gain: 0 });
         gain.gain.setValueAtTime(0, time);
         // Quiet enough for a whole chord to stay clean in the drive
-        const level = 0.05 * velocity * (sound === 'pulse' ? (LEVELS.pulse ?? 1) : 1);
+        const level = 0.05 * velocity * (sound === 'pulse' || organ ? (LEVELS[sound] ?? 1) : 1);
         gain.gain.linearRampToValueAtTime(level, time + attack);
+        // The percussive organ falls back after its strike
+        if (sound === 'percorgan') gain.gain.setTargetAtTime(level * 0.35, time + attack, 0.09);
         gain.gain.setTargetAtTime(0, Math.max(end, time + attack), release);
         gain.connect(mix);
 
         // The two oscillators of the string machine a little apart, or three rows of singers
-        (choir ? [-11, 0, 9] : [-7, 7]).forEach((detune, row) => {
+        (choir ? [-11, 0, 9] : organ ? [-3, 3] : [-7, 7]).forEach((detune, row) => {
           const oscillator = new OscillatorNode(context, { frequency: frequencyOf(note), detune });
           if (choir) {
             oscillator.setPeriodicWave(glottis);
             vibratos[row].depth.connect(oscillator.detune);
-          } else if (sound === 'pulse') oscillator.setPeriodicWave(pulse);
+          } else if (organ) oscillator.setPeriodicWave(organs[sound] ?? organs.drawbar!);
+          else if (sound === 'pulse') oscillator.setPeriodicWave(pulse);
           else oscillator.type = 'sawtooth';
           oscillator.connect(gain);
           oscillator.start(time);
@@ -764,8 +847,14 @@ function createDrums(
     })
   );
 
+  let kit = settings.wave;
+
   return {
     set() {},
+
+    setWave(wave) {
+      kit = wave;
+    },
 
     setSound(sound, on) {
       gains[sound].gain.setTargetAtTime(on ? 1 : 0, context.currentTime, 0.008);
@@ -776,7 +865,8 @@ function createDrums(
       for (const { id } of track.sounds) {
         const velocity = Number(pattern[id][at % STEPS]);
         if (!velocity) continue;
-        const source = new AudioBufferSourceNode(context, { buffer: samples[id] });
+        const buffer = (kit && kit !== track.kits?.[0] && samples[`${kit}/${id}`]) || samples[id];
+        const source = new AudioBufferSourceNode(context, { buffer });
         const gain = new GainNode(context, { gain: velocity / 8 });
         source.connect(gain).connect(gains[id]);
         source.start(time);
@@ -805,7 +895,7 @@ export function createEngine(
 ) {
   // The master bus: every machine plays into the tape, the tape into the compressor and that into the limiter.
   // A stage that is switched off lets the sound past it untouched.
-  const bus = new GainNode(context);
+  const bus = new GainNode(context, { gain: song.gain ?? 1 });
   const limiter = new DynamicsCompressorNode(context, {
     threshold: -9,
     knee: 6,
