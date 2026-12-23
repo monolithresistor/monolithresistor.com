@@ -221,7 +221,7 @@ test.describe('Player', () => {
     await expect(sounds.getByRole('button', { name: 'Perc' })).toHaveAttribute('aria-pressed', 'false');
     await expect(
       deck.locator('[data-synth="synth"]').getByRole('group', { name: 'Sound' }).getByRole('button')
-    ).toHaveText(['Pluck', 'Square', 'Soft']);
+    ).toHaveText(['Pluck', 'Square', 'Supersaw']);
     // The sampler has one sound so far
     await expect(
       deck.locator('[data-synth="piano"]').getByRole('group', { name: 'Sound' }).getByRole('button')
@@ -230,10 +230,14 @@ test.describe('Player', () => {
     await expect(strings.getByRole('button')).toHaveText(['Analog', 'Pulse', 'Choir']);
     await strings.getByRole('button', { name: 'Choir' }).click();
     await expect(strings.getByRole('button', { name: 'Choir' })).toHaveAttribute('aria-pressed', 'true');
-    for (const knob of ['Cutoff', 'Reso', 'Atk', 'Rel', 'Duck']) {
+    for (const knob of ['Bright', 'Enh', 'Atk', 'Rel', 'Duck']) {
       await expect(deck.locator('[data-synth="strings"]').getByRole('slider', { name: knob })).toHaveCount(1);
     }
-    for (const knob of ['Cutoff', 'Reso', 'Env', 'Drive', 'Delay']) {
+    // The bass has a sub in place of the drive
+    for (const knob of ['Cutoff', 'Reso', 'Env', 'Sub', 'Delay']) {
+      await expect(deck.locator('[data-synth="bass"]').getByRole('slider', { name: knob })).toHaveCount(1);
+    }
+    for (const knob of ['Bright', 'Enh', 'Comp', 'Delay']) {
       await expect(deck.locator('[data-synth="piano"]').getByRole('slider', { name: knob })).toHaveCount(1);
     }
 

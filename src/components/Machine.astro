@@ -985,12 +985,16 @@ const decks = songs.map((song) => {
   }
 
   /* Three sounds side by side need smaller letters than two */
+  /* Three sounds: each as wide as its name needs, and they share what is left over */
   .pair:has(:nth-child(3)) {
+    display: flex;
     gap: 0.25rem;
   }
 
   .pair:has(:nth-child(3)) .wave {
     font-size: 0.78em;
+    flex: 1 1 auto;
+    padding-inline: 0.15rem;
     line-height: 1.28;
     white-space: nowrap;
   }
