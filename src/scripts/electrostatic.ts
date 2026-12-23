@@ -42,7 +42,10 @@ export const STEPS = 16;
 export const STEP = 60 / song.bpm / 4;
 
 /** Knobs are between 0 and 1 */
-export type SynthSettings = Record<Knob, number> & { on: boolean };
+export const WAVES = ['sawtooth', 'square'] as const;
+export type Wave = (typeof WAVES)[number];
+
+export type SynthSettings = Record<Knob, number> & { on: boolean; wave: Wave };
 
 export interface Settings {
   drums: Record<Drum, boolean>;
@@ -52,8 +55,24 @@ export interface Settings {
 
 export const defaults = (): Settings => ({
   drums: { bd: true, sd: true, rs: true, ch: true, cp: true },
-  bass: { on: true, cutoff: 0.5, resonance: 0.5, env: 0.45, drive: 0.3, delay: 0 },
-  lead: { on: true, cutoff: 0.5, resonance: 0.7, env: 0.3, drive: 0.45, delay: 0.35 },
+  bass: {
+    on: true,
+    wave: song.bass.wave as Wave,
+    cutoff: 0.5,
+    resonance: 0.5,
+    env: 0.45,
+    drive: 0.3,
+    delay: 0,
+  },
+  lead: {
+    on: true,
+    wave: song.lead.wave as Wave,
+    cutoff: 0.5,
+    resonance: 0.7,
+    env: 0.3,
+    drive: 0.45,
+    delay: 0.35,
+  },
 });
 
 /** Cutoff of the filter when the knob is in the middle, and loudness */
@@ -86,7 +105,11 @@ function createSynth(context: BaseAudioContext, output: AudioNode, name: Synth, 
   const track = song[name];
   const { cutoff, level } = VOICING[name];
 
-  const oscillator = new OscillatorNode(context, { type: track.wave as OscillatorType, frequency: 82 });
+  const oscillator = new OscillatorNode(context, { type: settings.wave, frequency: 82 });
+  // A square wave is louder than a sawtooth wave, so the other one than in the recording is evened out
+  const shape = new GainNode(context);
+  const evened = (wave: Wave) => (wave === track.wave ? 1 : wave === 'square' ? 0.7 : 1.4);
+  shape.gain.value = evened(settings.wave);
   // Two filters in a row make the steep filter of the original machine
   const filters = [0, 1].map(
     () => new BiquadFilterNode(context, { type: 'lowpass', frequency: cutoff, Q: 0 })
@@ -101,7 +124,7 @@ function createSynth(context: BaseAudioContext, output: AudioNode, name: Synth, 
   const feedback = new GainNode(context, { gain: 0.42 });
   const damping = new BiquadFilterNode(context, { type: 'lowpass', frequency: 2600 });
 
-  oscillator.connect(filters[0]).connect(filters[1]).connect(amplifier).connect(drive);
+  oscillator.connect(shape).connect(filters[0]).connect(filters[1]).connect(amplifier).connect(drive);
   drive.connect(shaper).connect(volume).connect(power).connect(output);
   power.connect(send).connect(delay).connect(damping).connect(output);
   damping.connect(feedback).connect(delay);
@@ -179,7 +202,12 @@ function createSynth(context: BaseAudioContext, output: AudioNode, name: Synth, 
     if (!held) amplifier.gain.setTargetAtTime(0, time + STEP * 0.55, 0.012);
   }
 
-  return { set, schedule, sources };
+  function setWave(wave: Wave) {
+    oscillator.type = wave;
+    shape.gain.setTargetAtTime(evened(wave), context.currentTime, 0.015);
+  }
+
+  return { set, setWave, schedule, sources };
 }
 
 /** Builds the machines into an audio context. They play the steps given to schedule(). */

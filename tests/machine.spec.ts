@@ -25,7 +25,7 @@ test.describe('Electrostatic machine', () => {
     await expect(machine.locator('.switch[data-drum]')).toHaveCount(DRUMS.length);
     for (const synth of ['bass', 'lead']) {
       const unit = machine.locator(`[data-synth="${synth}"]`);
-      await expect(unit.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+      await expect(unit.locator('.switch')).toHaveAttribute('aria-pressed', 'true');
       for (const knob of ['Cutoff', 'Reso', 'Env', 'Drive', 'Delay']) {
         await expect(unit.getByRole('slider', { name: knob })).toHaveCount(1);
       }
@@ -67,6 +67,21 @@ test.describe('Electrostatic machine', () => {
       await expect(button).toHaveAttribute('aria-pressed', 'false');
       await button.click();
       await expect(button).toHaveAttribute('aria-pressed', 'true');
+    }
+  });
+
+  test('synthesizers switch between a sawtooth and a square wave', async ({ page }) => {
+    // As in the recording: the bass is a square wave and the lead a sawtooth wave
+    for (const [synth, first, second] of [
+      ['bass', 'Square', 'Saw'],
+      ['lead', 'Saw', 'Square'],
+    ]) {
+      const waves = page.locator(`[data-synth="${synth}"]`).getByRole('group', { name: 'Waveform' });
+      await expect(waves.getByRole('button', { name: first })).toHaveAttribute('aria-pressed', 'true');
+      await expect(waves.getByRole('button', { name: second })).toHaveAttribute('aria-pressed', 'false');
+      await waves.getByRole('button', { name: second }).click();
+      await expect(waves.getByRole('button', { name: second })).toHaveAttribute('aria-pressed', 'true');
+      await expect(waves.getByRole('button', { name: first })).toHaveAttribute('aria-pressed', 'false');
     }
   });
 

@@ -6,6 +6,7 @@ import {
   KNOBS,
   STEPS,
   SYNTHS,
+  WAVES,
   defaults,
   drumPattern,
   song,
@@ -16,6 +17,7 @@ import {
 const drumNames = { bd: 'Kick', sd: 'Snare', rs: 'Rim', ch: 'Hat', cp: 'Clap' };
 const knobNames = { cutoff: 'Cutoff', resonance: 'Reso', env: 'Env', drive: 'Drive', delay: 'Delay' };
 const synthNames = { bass: 'Bass', lead: 'Lead' };
+const waveNames = { sawtooth: 'Saw', square: 'Square' };
 
 const settings = defaults();
 const steps = Array.from({ length: STEPS }, (_, index) => index);
@@ -107,6 +109,21 @@ const rows = [
               ))}
             </div>
           </div>
+          <div class="row" role="group" aria-label="Waveform">
+            <span class="label">Wave</span>
+            <div class="pair">
+              {WAVES.map((wave) => (
+                <button
+                  class="wave"
+                  type="button"
+                  aria-pressed={settings[synth].wave === wave ? 'true' : 'false'}
+                  data-wave={wave}
+                >
+                  {waveNames[wave]}
+                </button>
+              ))}
+            </div>
+          </div>
           <div class="knobs">
             {KNOBS.map((knob) => (
               <label class="knob">
@@ -147,6 +164,7 @@ const rows = [
     type Engine,
     type Knob,
     type Synth,
+    type Wave,
   } from '../scripts/electrostatic';
 
   const root = document.querySelector<HTMLElement>('.machine');
@@ -348,6 +366,18 @@ const rows = [
           settings[synth].on = on;
           engine?.synths[synth].set('on', on);
         }
+      });
+    }
+
+    for (const button of root.querySelectorAll<HTMLButtonElement>('.wave')) {
+      button.addEventListener('click', () => {
+        const synth = button.closest<HTMLElement>('[data-synth]')!.dataset.synth as Synth;
+        const wave = button.dataset.wave as Wave;
+        for (const other of button.parentElement!.children) {
+          other.setAttribute('aria-pressed', String(other === button));
+        }
+        settings[synth].wave = wave;
+        engine?.synths[synth].setWave(wave);
       });
     }
 
@@ -605,7 +635,21 @@ const rows = [
     margin-top: 0.25rem;
   }
 
-  .switch {
+  .label {
+    align-self: center;
+    color: var(--dim);
+    text-transform: uppercase;
+  }
+
+  /* The two waveforms side by side */
+  .pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.4rem;
+  }
+
+  .switch,
+  .wave {
     padding: 0.15rem 0;
     border: 2px solid var(--dim);
     color: var(--dim);
@@ -616,7 +660,7 @@ const rows = [
     cursor: pointer;
   }
 
-  .switch[aria-pressed='true'] {
+  :is(.switch, .wave)[aria-pressed='true'] {
     border-color: var(--white);
     color: var(--black);
     background: var(--white);
@@ -761,7 +805,7 @@ const rows = [
   }
 
   .dial:has(:focus-visible),
-  :is(.play, .switch, .song, select):focus-visible {
+  :is(.play, .switch, .wave, .song, select):focus-visible {
     outline: 3px solid var(--accent);
     outline-offset: 3px;
   }
