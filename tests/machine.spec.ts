@@ -16,8 +16,26 @@ test.describe('Electrostatic machine', () => {
     await expect(machine.getByRole('heading', { name: 'Electrostatic' })).toHaveCount(1);
     // The menu of tracks has only one so far
     const track = machine.getByRole('combobox', { name: 'Track' });
-    await expect(track).toBeVisible();
-    await expect(track.locator('option')).toHaveText(['Electrostatic']);
+    await expect(track).toHaveText('TrackElectrostatic');
+    await expect(track).toHaveAttribute('aria-expanded', 'false');
+    await expect(machine.getByRole('listbox')).toBeHidden();
+
+    // The arrow points to the right and turns down when the menu opens
+    const turn = () => track.locator('.arrow').evaluate((arrow) => getComputedStyle(arrow).transform);
+    expect(await turn()).toBe('none');
+    await track.click();
+    await expect(track).toHaveAttribute('aria-expanded', 'true');
+    await expect(machine.getByRole('option')).toHaveText(['Electrostatic']);
+    await expect(machine.getByRole('option')).toBeFocused();
+    await expect.poll(turn).toBe('matrix(0, 1, -1, 0, 0, 0)');
+
+    await page.keyboard.press('Enter');
+    await expect(machine.getByRole('listbox')).toBeHidden();
+    await expect(track).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(machine.getByRole('listbox')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(machine.getByRole('listbox')).toBeHidden();
     await expect(machine.locator('.unit')).toHaveCount(3);
     await expect(machine.getByText('MONOLITH PLAYER V1.0')).toBeVisible();
     await expect(machine.getByText(`${song.bpm} BPM`)).toBeVisible();
