@@ -1,39 +1,19 @@
-import React from 'react';
-import { PrismicSlice } from '../prismic';
+import type { PageSlice } from '../prismic';
 import HeadingAndText from '../slices/HeadingAndText';
 import Iframe from '../slices/Iframe';
 
-interface SliceZoneProps {
-  slices?: PrismicSlice<any>[];
-}
-
-export default class SliceZone extends React.Component<SliceZoneProps> {
-  public renderSlice = (slice: PrismicSlice<any>, index: number) => {
-    const { type, primary } = slice;
-    const key = `slice-${type}-${index}`;
-    switch (type) {
-      case 'heading_and_text': {
-        return <HeadingAndText key={key} {...primary} />;
-      }
-      case 'iframe': {
-        return <Iframe key={key} {...primary} />;
-      }
-      default:
-        throw new Error(`Cannot handle slice type: "${type}"`);
-    }
+const renderSlice = (slice: PageSlice, index: number) => {
+  const key = `slice-${slice.slice_type}-${index}`;
+  switch (slice.slice_type) {
+    case 'heading_and_text':
+      return <HeadingAndText key={key} {...slice.primary} />;
+    case 'iframe':
+      return <Iframe key={key} {...slice.primary} />;
+    default:
+      throw new Error(`Cannot handle slice type: "${(slice as PageSlice).slice_type}"`);
   }
+};
 
-  public render() {
-    const { slices } = this.props;
+const SliceZone = ({ slices }: { slices: readonly PageSlice[] }) => <>{slices.map(renderSlice)}</>;
 
-    if (!slices) {
-      return null;
-    }
-
-    return (
-      <React.Fragment>
-        {slices.map(this.renderSlice)}
-      </React.Fragment>
-    );
-  }
-}
+export default SliceZone;

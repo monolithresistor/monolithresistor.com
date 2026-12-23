@@ -1,20 +1,15 @@
-import React from 'react';
 import styled from 'styled-components';
-import { Theme } from '../theme';
+import theme from '../theme';
 import Balls from './Balls';
-import Wrapper from '../components/Wrapper';
+import Wrapper from './Wrapper';
 
 const Copyright = styled.div`
-	margin-bottom: 25px;
+  margin-bottom: 25px;
 `;
 
-interface FooterProps {
-  theme: Theme;
-}
-
-const Footer: React.FunctionComponent<FooterProps> = (props) => (
+const Footer = () => (
   <>
-    <Balls color={props.theme.colors.main} />
+    <Balls $color={theme.colors.main} />
     <Wrapper>
       <Copyright>&copy; Monolith Resistor</Copyright>
     </Wrapper>
