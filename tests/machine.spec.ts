@@ -60,6 +60,8 @@ test.describe('Player', () => {
     const samples = [
       ...DRUMS.map((drum) => `/electrostatic/${drum}.wav`),
       ...['bd', 'ch', 'sh', 'rs'].map((drum) => `/europa/${drum}.wav`),
+      // The loop of the sampler
+      '/europa/piano.flac',
     ];
     for (const sample of samples) {
       const response = await request.get(sample);
@@ -179,16 +181,29 @@ test.describe('Player', () => {
       /Synth\s+Bass/,
       /TB-303\s+Lead/,
       /Supernova\s+Lead/,
-      /House\s+Piano/,
+      /Sampler\s+Piano/,
       /Alpha Juno\s+Strings/,
     ]);
     await expect(deck.locator('.song text[x="0%"]')).toHaveCount(6);
-    // Only the bass machine has the choice of a waveform, and every instrument has its own knobs
+    // The TB-303 has the choice of a waveform and the synthesizers of a sound, and every instrument has its own knobs
     await expect(deck.getByRole('group', { name: 'Waveform' })).toHaveCount(1);
+    const sounds = deck.locator('[data-synth="bass"]').getByRole('group', { name: 'Sound' });
+    await expect(sounds.getByRole('button')).toHaveText(['Perc', 'FM', 'Saw']);
+    await expect(sounds.getByRole('button', { name: 'Perc' })).toHaveAttribute('aria-pressed', 'true');
+    await sounds.getByRole('button', { name: 'FM' }).click();
+    await expect(sounds.getByRole('button', { name: 'FM' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(sounds.getByRole('button', { name: 'Perc' })).toHaveAttribute('aria-pressed', 'false');
+    await expect(
+      deck.locator('[data-synth="synth"]').getByRole('group', { name: 'Sound' }).getByRole('button')
+    ).toHaveText(['Pluck', 'Square', 'Soft']);
+    const strings = deck.locator('[data-synth="strings"]').getByRole('group', { name: 'Sound' });
+    await expect(strings.getByRole('button')).toHaveText(['Analog', 'Pulse', 'Choir']);
+    await strings.getByRole('button', { name: 'Choir' }).click();
+    await expect(strings.getByRole('button', { name: 'Choir' })).toHaveAttribute('aria-pressed', 'true');
     for (const knob of ['Cutoff', 'Reso', 'Atk', 'Rel', 'Chorus']) {
       await expect(deck.locator('[data-synth="strings"]').getByRole('slider', { name: knob })).toHaveCount(1);
     }
-    for (const knob of ['Cutoff', 'Env', 'Decay', 'Drive', 'Delay']) {
+    for (const knob of ['Cutoff', 'Reso', 'Env', 'Drive', 'Delay']) {
       await expect(deck.locator('[data-synth="piano"]').getByRole('slider', { name: knob })).toHaveCount(1);
     }
 

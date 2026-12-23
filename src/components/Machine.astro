@@ -1,9 +1,10 @@
 ---
 // The band's tracks played live by drum machines and synthesizers.
 // The songs and their sound are made in src/scripts/player.ts.
-import { KNOB_NAMES, STEPS, VOICES, WAVES, defaults, patternName, plays, songs } from '../scripts/player';
+import { KNOB_NAMES, SOUNDS, STEPS, VOICES, defaults, patternName, plays, songs } from '../scripts/player';
 
-const waveNames = { sawtooth: 'Saw', square: 'Square' };
+/** The switch between the sounds of an instrument, if it has one */
+const soundsOf = (voice: string) => (voice in SOUNDS ? SOUNDS[voice as keyof typeof SOUNDS] : undefined);
 const steps = Array.from({ length: STEPS }, (_, index) => index);
 const first = songs[0];
 
@@ -187,18 +188,18 @@ const decks = songs.map((song) => {
                     ))}
                   </div>
                 </div>
-                {track.voice === 'tb303' && (
-                  <div class="row" role="group" aria-label="Waveform">
-                    <span class="label">Wave</span>
+                {soundsOf(track.voice) && (
+                  <div class="row" role="group" aria-label={soundsOf(track.voice)!.group}>
+                    <span class="label">{soundsOf(track.voice)!.label}</span>
                     <div class="pair">
-                      {WAVES.map((wave) => (
+                      {Object.entries(soundsOf(track.voice)!.options).map(([wave, name]) => (
                         <button
                           class="wave"
                           type="button"
                           aria-pressed={settings[track.id].wave === wave ? 'true' : 'false'}
                           data-wave={wave}
                         >
-                          {waveNames[wave]}
+                          {name}
                         </button>
                       ))}
                     </div>
@@ -931,8 +932,20 @@ const decks = songs.map((song) => {
   /* The two waveforms side by side */
   .pair {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
     gap: 0.4rem;
+  }
+
+  /* Three sounds side by side need smaller letters than two */
+  .pair:has(:nth-child(3)) {
+    gap: 0.25rem;
+  }
+
+  .pair:has(:nth-child(3)) .wave {
+    font-size: 0.78em;
+    line-height: 1.28;
+    white-space: nowrap;
   }
 
   .switch,
