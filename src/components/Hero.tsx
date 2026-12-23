@@ -6,6 +6,11 @@ const Image = styled.div<{ $url?: string | null }>`
   position: relative;
   background-image: url(${props => props.$url});
   background-size: cover;
+
+  ${down('sm')} {
+    background-image: url(${props => props.$url}&w=1280);
+  }
+
   background-position: center center;
   height: 120px;
 
