@@ -83,8 +83,8 @@ export const VOICES = {
   vox: ['cutoff', 'resonance', 'comp', 'delay'],
   strings: ['bright', 'enhance', 'attack', 'release', 'duck'],
   // A synthesizer that plays the notes of a chord one after another
-  arp: ['cutoff', 'resonance', 'release', 'duck', 'delay'],
-  // A sampler for single strums of a guitar, with the filter of a DJ mixer
+  arp: ['cutoff', 'resonance', 'attack', 'release', 'delay'],
+  // A sampler for a loop of a guitar, with the filter of a DJ mixer
   guitar: ['cutoff', 'attack', 'release', 'comp', 'enhance'],
 } as const satisfies Record<string, readonly Knob[]>;
 
@@ -155,11 +155,6 @@ export interface MonoTrack extends Instrument {
 export interface PolyTrack extends Instrument {
   kind: 'poly';
   voice: 'sampler' | 'strings' | 'organ' | 'vox' | 'arp' | 'guitar';
-  /**
-   * Samples that the sampler strikes from public/<song>/<file>.flac instead of playing chords:
-   * the number of a chord in a pattern is then the number of a sample.
-   */
-  shots?: string[];
   /** The notes of a chord are played one after another within its length, as an arpeggio */
   spread?: boolean;
   /** How late the odd steps are played, as a part of a step: 0.5 is halfway to the next one */
@@ -284,9 +279,7 @@ export async function loadSamples(context: BaseAudioContext, song: Song): Promis
         ]
       : track.kind === 'poly' && track.sample
         ? [[track.sample.file, `${track.sample.file}.flac`]]
-        : track.kind === 'poly' && track.shots
-          ? track.shots.map((file) => [file, `${file}.flac`])
-          : []
+        : []
   );
   const buffers = await Promise.all(
     files.map(async ([id, file]) => {
@@ -628,7 +621,7 @@ function createPoly(
   const step = stepLength(song);
   // After everything else comes the tone: a tilt of the brightness, and an enhancer that lifts
   // the upper middle and adds overtones there
-  const synthesized = !track.sample && !track.shots;
+  const synthesized = !track.sample;
   const arp = track.voice === 'arp';
   const shelf = new BiquadFilterNode(context, { type: 'highshelf', frequency: 2500 });
   const presence = new BiquadFilterNode(context, { type: 'peaking', frequency: 3600, Q: 0.7 });
@@ -753,15 +746,20 @@ function createPoly(
     const source = new AudioBufferSourceNode(context, { buffer: samples[file], loop: true });
     const gain = new GainNode(context, { gain: 0 });
     const offset = ((((bar - from) % bars) + bars) % bars) * length;
+    // A guitar comes in where it starts to play and rings out where it stops, as its knobs say
+    const plays = (at: number) => Boolean(track.patterns[track.order[at]]?.c.some(Boolean));
+    const guitar = track.voice === 'guitar';
+    const rise = guitar && !plays(bar - 1) ? values.attack * length * 0.5 : 0;
+    const fall = guitar && !plays(bar + 1) ? values.release * length * 0.5 : 0;
     // Quieter than the recording, so that the drive stays clean until its knob is turned up
-    gain.gain.setValueAtTime(0, first ? time : time - join);
-    gain.gain.linearRampToValueAtTime(0.3, time);
+    gain.gain.setValueAtTime(0, first || rise ? time : time - join);
+    gain.gain.linearRampToValueAtTime(0.3, time + rise);
     gain.gain.setValueAtTime(0.3, time + length - join);
-    gain.gain.linearRampToValueAtTime(0, time + length);
+    gain.gain.linearRampToValueAtTime(0, time + length + fall);
     source.connect(gain).connect(loops);
     if (first) source.start(time, offset);
     else source.start(time - join, (offset - join + bars * length) % (bars * length));
-    source.stop(time + length);
+    source.stop(time + length + fall);
     ring(source);
   }
 
@@ -799,26 +797,6 @@ function createPoly(
       // The odd steps of a track that swings come late
       if (index % 2) time += (track.swing ?? 0) * step;
 
-      if (track.shots) {
-        // A strike of a sample: it comes in, is held for its length and let go
-        const until = time + pattern.l[index] * step;
-        const loudness = 0.3 * (pattern.v ? Number(pattern.v[index]) / 8 : 1);
-        const rise = 0.003 + values.attack * 0.5;
-        const fall = 0.01 + values.release * 0.25;
-        const source = new AudioBufferSourceNode(context, {
-          buffer: samples[track.shots[pattern.c[index] - 1]],
-        });
-        const gain = new GainNode(context, { gain: 0 });
-        gain.gain.setValueAtTime(0, time);
-        gain.gain.linearRampToValueAtTime(loudness, time + rise);
-        gain.gain.setTargetAtTime(0, Math.max(until, time + rise), fall);
-        source.connect(gain).connect(loops);
-        source.start(time);
-        source.stop(Math.max(until, time + rise) + fall * 6);
-        ring(source);
-        return;
-      }
-
       if (track.sample) {
         // Every chord opens the filter as far as the envelope knob says
         envelope.offset.setValueAtTime(1, time);
@@ -831,7 +809,7 @@ function createPoly(
       const choir = sound === 'choir';
       // A choir comes in more slowly than strings
       const attack = arp
-        ? 0.003
+        ? 0.003 + values.attack * 0.12
         : (organ ? 0.004 : 0.02) + values.attack * 0.6 * (choir ? 1.6 : 1) + (choir ? 0.06 : 0);
       const release = arp ? 0.012 + values.release * 0.3 : 0.04 + values.release * 0.6;
       const notes = track.chords[pattern.c[index] - 1];

@@ -75,9 +75,7 @@ test.describe('Player', () => {
       '/trustmeiamdoctor/piano.flac',
       '/trustmeiamdoctor/vocal.flac',
       ...['bd', 'sd', 'ch', 'oh'].map((drum) => `/bringhere/${drum}.wav`),
-      '/bringhere/chord.flac',
-      '/bringhere/riff.flac',
-      '/bringhere/strum.flac',
+      '/bringhere/guitar.flac',
     ];
     for (const sample of samples) {
       const response = await request.get(sample);
@@ -247,7 +245,7 @@ test.describe('Player', () => {
     expect(errors).toEqual([]);
   });
 
-  test('fourth track has an arpeggio and a sampler that strikes a guitar', async ({ page }) => {
+  test('fourth track has an arpeggio and a sampler that loops a guitar', async ({ page }) => {
     await page.goto('/');
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -267,6 +265,11 @@ test.describe('Player', () => {
     await expect(
       deck.locator('[data-synth="jp8000"]').getByRole('group', { name: 'Sound' }).getByRole('button')
     ).toHaveText(['Supersaw', 'Pulse', 'Octave']);
+    const arp = deck.locator('[data-synth="jp8000"]');
+    for (const knob of ['Cutoff', 'Reso', 'Atk', 'Rel', 'Delay']) {
+      await expect(arp.getByRole('slider', { name: knob })).toHaveCount(1);
+    }
+    await expect(arp.getByRole('slider', { name: 'Duck' })).toHaveCount(0);
     // The guitar has the filter of a DJ mixer, an envelope, a compressor and an enhancer
     const guitar = deck.locator('[data-synth="guitar"]');
     await expect(guitar.getByRole('slider')).toHaveCount(5);
