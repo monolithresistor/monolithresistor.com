@@ -9,11 +9,22 @@ export const STEPS = 16;
 /** The sounds that an instrument can be switched between, and the name of the switch */
 export const SOUNDS = {
   tb303: { label: 'Wave', group: 'Waveform', options: { sawtooth: 'Saw', square: 'Square' } },
-  bass: { label: 'Sound', group: 'Sound', options: { perc: 'Perc', fm: 'FM', saw: 'Saw' } },
+  bass: {
+    label: 'Sound',
+    group: 'Sound',
+    options: { perc: 'Perc', fm: 'FM', saw: 'Saw', sqr: 'Square', reso: 'Reso' },
+  },
   lead: {
     label: 'Sound',
     group: 'Sound',
-    options: { pluck: 'Pluck', square: 'Square', supersaw: 'Supersaw' },
+    options: {
+      pluck: 'Pluck',
+      square: 'Square',
+      supersaw: 'Supersaw',
+      soft: 'Soft',
+      sine: 'Sine',
+      hollow: 'Hollow',
+    },
   },
   strings: { label: 'Sound', group: 'Sound', options: { analog: 'Analog', pulse: 'Pulse', choir: 'Choir' } },
   sampler: { label: 'Sound', group: 'Sound', options: { house: 'House' } },
@@ -113,6 +124,8 @@ interface Instrument extends Base {
   knobs: Partial<Record<Knob, number>>;
   /** How far the filter is opened in each bar of the recording, in cents */
   cut: number[];
+  /** The sounds that the switch of this machine offers, all of those of its kind when left out */
+  choices?: Wave[];
   /** Loudness of each bar of the recording, 1 when left out */
   level?: number[];
   /** The sound in the recording, of an instrument that has a switch for its sound */
@@ -151,6 +164,8 @@ export interface Song {
   id: string;
   title: string;
   bpm: number;
+  /** Loudness of the whole track against the others, 1 when left out */
+  gain?: number;
   bars: number;
   tracks: Track[];
 }
@@ -275,6 +290,9 @@ const SHAPES: Partial<Record<Wave, OscillatorType>> = {
   sawtooth: 'sawtooth',
   square: 'square',
   fm: 'sine',
+  sine: 'sine',
+  sqr: 'square',
+  reso: 'sawtooth',
   saw: 'sawtooth',
   pluck: 'sawtooth',
   supersaw: 'sawtooth',
@@ -285,12 +303,18 @@ const LEVELS: Partial<Record<Wave, number>> = {
   saw: 1.07,
   square: 0.71,
   supersaw: 0.45,
+  hollow: 0.97,
+  sqr: 0.84,
+  reso: 0.96,
   pulse: 1.64,
   choir: 1.91,
 };
 
 /** Loudness of the sub of the bass when its knob is fully open */
 const SUB = 1.6;
+
+/** Sounds of the lead that are held and glide slowly from note to note, where the others are plucked */
+const SMOOTH: Wave[] = ['soft', 'sine', 'hollow'];
 
 const frequencyOf = (note: number) => 440 * 2 ** ((note - 69) / 12);
 const softClip = new Float32Array(1025).map((_, index) => Math.tanh((index / 512 - 1) * 2.5));
@@ -452,6 +476,18 @@ function createMono(
   for (const oscillator of extras) oscillator.connect(wide);
   wide.connect(strip.input);
 
+  // Sounds that are neither a plain waveform nor made by FM, as the loudness of their overtones.
+  // The soft one is the lead of Trust Me I Am Doctor as it was measured from the recording.
+  const tables: Partial<Record<Wave, PeriodicWave>> = {
+    soft: waveOf(context, [1, 0.28, 0.14, 0.056, 0.035, 0.022, 0.013]),
+    hollow: waveOf(context, [1, 0, 0.45, 0, 0.25, 0, 0.12, 0, 0.06]),
+  };
+  const vibrato = new OscillatorNode(context, { frequency: 5.4 });
+  const waver = new GainNode(context, { gain: 0 });
+  vibrato.connect(waver);
+  for (const oscillator of oscillators) waver.connect(oscillator.detune);
+  vibrato.start();
+
   function voice(wave: Wave) {
     sound = wave;
     wide.gain.setTargetAtTime(
@@ -460,9 +496,14 @@ function createMono(
       0.015
     );
     for (const oscillator of oscillators) {
-      if (wave === 'perc') oscillator.setPeriodicWave(organ);
+      const table = wave === 'perc' ? organ : tables[wave];
+      if (table) oscillator.setPeriodicWave(table);
       else oscillator.type = SHAPES[wave] ?? 'sawtooth';
     }
+    // The sine wavers like a voice, the soft sound only a little
+    waver.gain.setTargetAtTime(wave === 'sine' ? 14 : wave === 'soft' ? 4 : 0, context.currentTime, 0.015);
+    // The Reso bass has its filter closed further, where its resonance sings
+    if (track.voice === 'bass') strip.tilt(wave === 'reso' ? -700 : 0);
   }
   voice(sound);
 
@@ -512,7 +553,7 @@ function createMono(
       if (slide) {
         // The pitch glides and the note is not struck again
         for (const oscillator of [...oscillators, modulator, ...extras]) {
-          oscillator.frequency.setTargetAtTime(frequency, time, 0.02);
+          oscillator.frequency.setTargetAtTime(frequency, time, SMOOTH.includes(sound) ? 0.035 : 0.02);
         }
         for (const oscillator of subs) oscillator.frequency.setTargetAtTime(below(frequency), time, 0.02);
       } else {
@@ -530,7 +571,7 @@ function createMono(
           // The supersaw and the square wave stay louder after the strike than the pluck
           amplifier.gain.setTargetAtTime(1, time, 0.003);
           amplifier.gain.setTargetAtTime(
-            sound === 'supersaw' ? 0.5 : sound === 'square' ? 0.3 : 0.1,
+            SMOOTH.includes(sound) ? 0.85 : sound === 'supersaw' ? 0.5 : sound === 'square' ? 0.3 : 0.1,
             time + 0.015,
             0.12 + values.decay * 1.1
           );
@@ -544,7 +585,7 @@ function createMono(
     },
 
     stop(time) {
-      for (const source of [...oscillators, modulator, ...subs, ...extras, ...strip.sources])
+      for (const source of [...oscillators, modulator, ...subs, ...extras, vibrato, ...strip.sources])
         source.stop(time);
     },
   };
@@ -850,7 +891,7 @@ export function createEngine(
 ) {
   // The master bus: every machine plays into the tape, the tape into the compressor and that into the limiter.
   // A stage that is switched off lets the sound past it untouched.
-  const bus = new GainNode(context);
+  const bus = new GainNode(context, { gain: song.gain ?? 1 });
   const limiter = new DynamicsCompressorNode(context, {
     threshold: -9,
     knee: 6,

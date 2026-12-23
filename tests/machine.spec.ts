@@ -63,7 +63,7 @@ test.describe('Player', () => {
       // The loop of the sampler
       '/europa/piano.flac',
       // The two kits of the third track, and the loops of its samplers
-      ...['bd', 'oh', 'sh', 'ch', 'rd', 'tm', 'lt'].flatMap((drum) => [
+      ...['bd', 'ch', 'oh', 'rs', 'mt'].flatMap((drum) => [
         `/trustmeiamdoctor/${drum}.wav`,
         `/trustmeiamdoctor/tr808/${drum}.wav`,
       ]),
@@ -218,6 +218,13 @@ test.describe('Player', () => {
     await expect(
       deck.locator('[data-synth="organ"]').getByRole('group', { name: 'Sound' }).getByRole('button')
     ).toHaveText(['Drawbar', 'House', 'Perc']);
+    // The lead and the bass have sounds of their own in this track
+    await expect(
+      deck.locator('[data-synth="synth"]').getByRole('group', { name: 'Sound' }).getByRole('button')
+    ).toHaveText(['Soft', 'Sine', 'Hollow']);
+    await expect(
+      deck.locator('[data-synth="bass"]').getByRole('group', { name: 'Sound' }).getByRole('button')
+    ).toHaveText(['FM', 'Saw', 'Square', 'Reso']);
     // The speech has the filter of a DJ mixer
     for (const knob of ['Cutoff', 'Reso', 'Comp', 'Delay']) {
       await expect(deck.locator('[data-synth="vocal"]').getByRole('slider', { name: knob })).toHaveCount(1);

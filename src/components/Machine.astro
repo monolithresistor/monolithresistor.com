@@ -6,6 +6,7 @@ import {
   MASTERING,
   SOUNDS,
   STEPS,
+  type Wave,
   VOICES,
   defaults,
   patternName,
@@ -227,16 +228,18 @@ const decks = songs.map((song) => {
                   <div class="row" role="group" aria-label={soundsOf(track.voice)!.group}>
                     <span class="label">{soundsOf(track.voice)!.label}</span>
                     <div class="pair">
-                      {Object.entries(soundsOf(track.voice)!.options).map(([wave, name]) => (
-                        <button
-                          class="wave"
-                          type="button"
-                          aria-pressed={settings[track.id].wave === wave ? 'true' : 'false'}
-                          data-wave={wave}
-                        >
-                          {name}
-                        </button>
-                      ))}
+                      {(Object.entries(soundsOf(track.voice)!.options) as [Wave, string][])
+                        .filter(([wave]) => !track.choices || track.choices.includes(wave))
+                        .map(([wave, name]) => (
+                          <button
+                            class="wave"
+                            type="button"
+                            aria-pressed={settings[track.id].wave === wave ? 'true' : 'false'}
+                            data-wave={wave}
+                          >
+                            {name}
+                          </button>
+                        ))}
                     </div>
                   </div>
                 )}
