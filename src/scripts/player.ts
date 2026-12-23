@@ -1,6 +1,7 @@
 // The band's tracks as drum machines and synthesizers that play in the browser.
 // A song is data: src/data/<song>.json holds its machines and their notes, and
 // public/<song> the drum samples. Both were taken from the band's own multitrack recordings.
+import bringhere from '../data/bringhere.json';
 import electrostatic from '../data/electrostatic.json';
 import europa from '../data/europa.json';
 import trustmeiamdoctor from '../data/trustmeiamdoctor.json';
@@ -34,6 +35,11 @@ export const SOUNDS = {
     options: { drawbar: 'Drawbar', houseorgan: 'House', percorgan: 'Perc' },
   },
   vox: { label: 'Sound', group: 'Sound', options: { speech: 'Speech' } },
+  arp: {
+    label: 'Sound',
+    group: 'Sound',
+    options: { supersaw: 'Supersaw', pulse: 'Pulse', octave: 'Octave' },
+  },
   drums: { label: 'Kit', group: 'Kit', options: { tr909: 'TR-909', tr808: 'TR-808' } },
 } as const;
 type Options<Voice extends keyof typeof SOUNDS> = keyof (typeof SOUNDS)[Voice]['options'];
@@ -45,6 +51,7 @@ export type Wave =
   | Options<'sampler'>
   | Options<'organ'>
   | Options<'vox'>
+  | Options<'arp'>
   | Options<'drums'>;
 
 export const KNOB_NAMES = {
@@ -75,6 +82,10 @@ export const VOICES = {
   // A sampler for speech: its filter is the one of a DJ mixer
   vox: ['cutoff', 'resonance', 'comp', 'delay'],
   strings: ['bright', 'enhance', 'attack', 'release', 'duck'],
+  // A synthesizer that plays the notes of a chord one after another
+  arp: ['cutoff', 'resonance', 'release', 'duck', 'delay'],
+  // A sampler for single strums of a guitar, with the filter of a DJ mixer
+  guitar: ['cutoff', 'attack', 'release', 'comp', 'enhance'],
 } as const satisfies Record<string, readonly Knob[]>;
 
 /** What a knob that an instrument does not have is set to */
@@ -143,7 +154,14 @@ export interface MonoTrack extends Instrument {
 
 export interface PolyTrack extends Instrument {
   kind: 'poly';
-  voice: 'sampler' | 'strings' | 'organ' | 'vox';
+  voice: 'sampler' | 'strings' | 'organ' | 'vox' | 'arp' | 'guitar';
+  /**
+   * Samples that the sampler strikes from public/<song>/<file>.flac instead of playing chords:
+   * the number of a chord in a pattern is then the number of a sample.
+   */
+  shots?: string[];
+  /** The notes of a chord are played one after another within its length, as an arpeggio */
+  spread?: boolean;
   /** How late the odd steps are played, as a part of a step: 0.5 is halfway to the next one */
   swing?: number;
   /**
@@ -172,7 +190,7 @@ export interface Song {
   tracks: Track[];
 }
 
-export const songs = [electrostatic, europa, trustmeiamdoctor] as unknown as Song[];
+export const songs = [electrostatic, europa, trustmeiamdoctor, bringhere] as unknown as Song[];
 
 /** Length of a sixteenth note in seconds */
 export const stepLength = (song: Song) => 60 / song.bpm / 4;
@@ -266,7 +284,9 @@ export async function loadSamples(context: BaseAudioContext, song: Song): Promis
         ]
       : track.kind === 'poly' && track.sample
         ? [[track.sample.file, `${track.sample.file}.flac`]]
-        : []
+        : track.kind === 'poly' && track.shots
+          ? track.shots.map((file) => [file, `${file}.flac`])
+          : []
   );
   const buffers = await Promise.all(
     files.map(async ([id, file]) => {
@@ -608,7 +628,8 @@ function createPoly(
   const step = stepLength(song);
   // After everything else comes the tone: a tilt of the brightness, and an enhancer that lifts
   // the upper middle and adds overtones there
-  const synthesized = !track.sample;
+  const synthesized = !track.sample && !track.shots;
+  const arp = track.voice === 'arp';
   const shelf = new BiquadFilterNode(context, { type: 'highshelf', frequency: 2500 });
   const presence = new BiquadFilterNode(context, { type: 'peaking', frequency: 3600, Q: 0.7 });
   const exciter = new GainNode(context, { gain: 0 });
@@ -722,7 +743,7 @@ function createPoly(
   for (const key of ['bright', 'enhance', 'comp'] as const) {
     for (const [parameter, target] of tone(key, values[key])) parameter.value = target;
   }
-  if (synthesized) strip.set('cutoff', values.bright);
+  if (synthesized && !arp) strip.set('cutoff', values.bright);
 
   function playLoop(bar: number, time: number) {
     const { file, bars, from } = track.sample!;
@@ -748,7 +769,7 @@ function createPoly(
     set(key, value) {
       strip.set(key, value);
       // The brightness of a synthesizer is its filter
-      if (key === 'bright' && synthesized) strip.set('cutoff', value);
+      if (key === 'bright' && synthesized && !arp) strip.set('cutoff', value);
       if (key === 'chorus') wet.gain.setTargetAtTime(chorus(Number(value)), context.currentTime, 0.015);
       for (const [parameter, target] of tone(key, Number(value))) {
         parameter.setTargetAtTime(target, context.currentTime, 0.015);
@@ -778,6 +799,26 @@ function createPoly(
       // The odd steps of a track that swings come late
       if (index % 2) time += (track.swing ?? 0) * step;
 
+      if (track.shots) {
+        // A strike of a sample: it comes in, is held for its length and let go
+        const until = time + pattern.l[index] * step;
+        const loudness = 0.3 * (pattern.v ? Number(pattern.v[index]) / 8 : 1);
+        const rise = 0.003 + values.attack * 0.5;
+        const fall = 0.01 + values.release * 0.25;
+        const source = new AudioBufferSourceNode(context, {
+          buffer: samples[track.shots[pattern.c[index] - 1]],
+        });
+        const gain = new GainNode(context, { gain: 0 });
+        gain.gain.setValueAtTime(0, time);
+        gain.gain.linearRampToValueAtTime(loudness, time + rise);
+        gain.gain.setTargetAtTime(0, Math.max(until, time + rise), fall);
+        source.connect(gain).connect(loops);
+        source.start(time);
+        source.stop(Math.max(until, time + rise) + fall * 6);
+        ring(source);
+        return;
+      }
+
       if (track.sample) {
         // Every chord opens the filter as far as the envelope knob says
         envelope.offset.setValueAtTime(1, time);
@@ -785,28 +826,49 @@ function createPoly(
         return;
       }
 
-      const end = time + pattern.l[index] * step;
+      const last = time + pattern.l[index] * step;
       const velocity = pattern.v ? Number(pattern.v[index]) / 8 : 1;
       const choir = sound === 'choir';
       // A choir comes in more slowly than strings
-      const attack = (organ ? 0.004 : 0.02) + values.attack * 0.6 * (choir ? 1.6 : 1) + (choir ? 0.06 : 0);
-      const release = 0.04 + values.release * 0.6;
-      for (const written of track.chords[pattern.c[index] - 1]) {
+      const attack = arp
+        ? 0.003
+        : (organ ? 0.004 : 0.02) + values.attack * 0.6 * (choir ? 1.6 : 1) + (choir ? 0.06 : 0);
+      const release = arp ? 0.012 + values.release * 0.3 : 0.04 + values.release * 0.6;
+      const notes = track.chords[pattern.c[index] - 1];
+      // The oscillators of each note: the two of the string machine a little apart, three rows
+      // of singers, or the seven saws of a supersaw as five
+      const stack = choir
+        ? [-11, 0, 9]
+        : organ
+          ? [-3, 3]
+          : arp && sound === 'supersaw'
+            ? [-27, -13, 0, 13, 27]
+            : arp && sound === 'octave'
+              ? [-6, 1206]
+              : [-7, 7];
+      notes.forEach((written, position) => {
+        // An arpeggio shares the length between its notes
+        const share = track.spread ? (last - time) / notes.length : 0;
+        const from = time + position * share;
+        const end = track.spread ? from + share : last;
         // Nobody sings as low as the bass note of the strings
         let note = written;
         while (choir && note < 45) note += 12;
         const gain = new GainNode(context, { gain: 0 });
-        gain.gain.setValueAtTime(0, time);
+        gain.gain.setValueAtTime(0, from);
         // Quiet enough for a whole chord to stay clean in the drive
-        const level = 0.05 * velocity * (sound === 'pulse' || organ ? (LEVELS[sound] ?? 1) : 1);
-        gain.gain.linearRampToValueAtTime(level, time + attack);
+        const level =
+          0.05 *
+          velocity *
+          (sound === 'pulse' || organ ? (LEVELS[sound] ?? 1) : 1) *
+          (2 / stack.length) ** 0.5;
+        gain.gain.linearRampToValueAtTime(level, from + attack);
         // The percussive organ falls back after its strike
-        if (sound === 'percorgan') gain.gain.setTargetAtTime(level * 0.35, time + attack, 0.09);
-        gain.gain.setTargetAtTime(0, Math.max(end, time + attack), release);
+        if (sound === 'percorgan') gain.gain.setTargetAtTime(level * 0.35, from + attack, 0.09);
+        gain.gain.setTargetAtTime(0, Math.max(end, from + attack), release);
         gain.connect(mix);
 
-        // The two oscillators of the string machine a little apart, or three rows of singers
-        (choir ? [-11, 0, 9] : organ ? [-3, 3] : [-7, 7]).forEach((detune, row) => {
+        stack.forEach((detune, row) => {
           const oscillator = new OscillatorNode(context, { frequency: frequencyOf(note), detune });
           if (choir) {
             oscillator.setPeriodicWave(glottis);
@@ -815,11 +877,11 @@ function createPoly(
           else if (sound === 'pulse') oscillator.setPeriodicWave(pulse);
           else oscillator.type = 'sawtooth';
           oscillator.connect(gain);
-          oscillator.start(time);
-          oscillator.stop(Math.max(end, time + attack) + release * 6);
+          oscillator.start(from);
+          oscillator.stop(Math.max(end, from + attack) + release * 6);
           ring(oscillator);
         });
-      }
+      });
     },
 
     stop(time) {
