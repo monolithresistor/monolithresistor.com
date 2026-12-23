@@ -5,3 +5,6 @@ dist/
 .editorconfig
 test-results/
 playwright-report/
+
+# Multitrack recordings, from which the Electrostatic player was made
+/electrostatic-*.wav

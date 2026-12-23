@@ -24,6 +24,7 @@ color: '#4d0a10' # background of the menu, dark enough for white text
 hero: # large image at the top, instead of the title
   image: ./gigs.jpg # next to the Markdown file
   alt: What the image shows
+  electrostatic: true # adds the Electrostatic player below the image
 players: # shown after the text
   - title: A video
     youtube: D946A6pNFP4 # the part after "v=" in the video's address
@@ -64,3 +65,14 @@ Use the Node version in `.node-version` (`fnm use`).
 | `npm run lint`      | ESLint                                                                   |
 | `npm run typecheck` | Checks types and content                                                 |
 | `npm run format`    | Formats the code                                                         |
+
+## Electrostatic player
+
+The front page has a drum machine and two bass synthesizers that play our track Electrostatic in the browser. The drums can be switched off one by one, and both synthesizers have knobs for the filter, distortion and echo.
+
+- **Notes:** `src/data/electrostatic.json` has the drum hits and the notes, accents and slides of the bass and lead for every bar, and how far the filters are open. They were worked out from the multitrack recording by a program, so some notes of the lead can differ from the original.
+- **Drum sounds:** `public/electrostatic` has one sample of each drum, cut from the drum track.
+- **Sound:** `src/scripts/electrostatic.ts` builds the machines with the Web Audio API of the browser. The loudness and the filters of the synthesizers are at the top of the file.
+- **Looks:** `src/components/Machine.astro`.
+
+The multitrack recordings themselves (`electrostatic-*.wav`) are not part of the site and Git ignores them.

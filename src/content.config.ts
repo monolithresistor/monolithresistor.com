@@ -30,7 +30,14 @@ const pages = defineCollection({
         .regex(/^#[0-9a-f]{6}$/i, 'Use a colour like #4d0a10')
         .optional(),
       /** Large image at the top, instead of the title. Also used in shared links. */
-      hero: z.strictObject({ image: image(), alt: z.string() }).optional(),
+      hero: z
+        .strictObject({
+          image: image(),
+          alt: z.string(),
+          /** Adds the drum machine and synthesizers that play Electrostatic */
+          electrostatic: z.boolean().default(false),
+        })
+        .optional(),
       /** Music and video players after the text */
       players: z.array(z.union([youtube, soundcloud])).default([]),
       /** Photos after the text */

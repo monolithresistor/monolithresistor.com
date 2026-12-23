@@ -68,12 +68,15 @@ for (const { path, data, headings, links } of pages) {
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(path);
       await expect(page.locator('h1')).toHaveText([data.title]);
-      await expect(page.locator('h2')).toHaveText(headings);
+      await expect(page.locator('.text h2')).toHaveText(headings);
       const rendered = await page
         .locator('.text > :is(p, ul, ol) a')
         .evaluateAll((els) => els.map((el) => ({ text: el.textContent, href: el.getAttribute('href') })));
       expect(rendered).toEqual(links);
-      await expect(page.locator('h3')).toHaveText((data.players ?? []).map(({ title }) => title));
+      // The Electrostatic player on the front page has headings of its own
+      await expect(page.locator('h3:not(.machine *)')).toHaveText(
+        (data.players ?? []).map(({ title }) => title)
+      );
       if (data.color) {
         const [r, g, b] = [1, 3, 5].map((i) => parseInt(data.color!.slice(i, i + 2), 16));
         await expect(page.locator('header')).toHaveCSS('background-color', `rgb(${r}, ${g}, ${b})`);

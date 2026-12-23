@@ -1,0 +1,150 @@
+import { readFileSync } from 'node:fs';
+import { expect, test } from '@playwright/test';
+
+const song = JSON.parse(readFileSync('src/data/electrostatic.json', 'utf8')) as { bars: number; bpm: number };
+const DRUMS = ['bd', 'sd', 'rs', 'ch', 'cp'];
+
+const last = String(song.bars).padStart(3, '0');
+
+test.describe('Electrostatic machine', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+  });
+
+  test('has a drum machine and two synthesizers', async ({ page }) => {
+    const machine = page.locator('.machine');
+    await expect(machine.getByRole('heading', { name: 'Electrostatic' })).toHaveCount(1);
+    // The menu of tracks has only one so far
+    const track = machine.getByRole('combobox', { name: 'Track' });
+    await expect(track).toHaveText('TrackElectrostatic');
+    await expect(track).toHaveAttribute('aria-expanded', 'false');
+    await expect(machine.getByRole('listbox')).toBeHidden();
+
+    // The arrow points to the right and turns down when the menu opens
+    const turn = () => track.locator('.arrow').evaluate((arrow) => getComputedStyle(arrow).transform);
+    expect(await turn()).toBe('none');
+    await track.click();
+    await expect(track).toHaveAttribute('aria-expanded', 'true');
+    await expect(machine.getByRole('option')).toHaveText(['Electrostatic']);
+    await expect(machine.getByRole('option')).toBeFocused();
+    await expect.poll(turn).toBe('matrix(0, 1, -1, 0, 0, 0)');
+
+    await page.keyboard.press('Enter');
+    await expect(machine.getByRole('listbox')).toBeHidden();
+    await expect(track).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(machine.getByRole('listbox')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(machine.getByRole('listbox')).toBeHidden();
+    await expect(machine.locator('.unit')).toHaveCount(3);
+    await expect(machine.getByText('MONOLITH PLAYER V1.0')).toBeVisible();
+    await expect(machine.getByText(`${song.bpm} BPM`)).toBeVisible();
+    // Drums, bass and lead show which of their patterns they play
+    await expect(machine.locator('.pattern')).toHaveText([
+      /^PTN \d+\/\d+$/,
+      /^PTN \d+\/\d+$/,
+      /^PTN \d+\/\d+$/,
+    ]);
+    await expect(machine.locator('.box')).toHaveCSS('border-color', 'rgb(0, 255, 65)');
+    await expect(machine.locator('.switch[data-drum]')).toHaveCount(DRUMS.length);
+    for (const synth of ['bass', 'lead']) {
+      const unit = machine.locator(`[data-synth="${synth}"]`);
+      await expect(unit.locator('.switch')).toHaveAttribute('aria-pressed', 'true');
+      for (const knob of ['Cutoff', 'Reso', 'Env', 'Drive', 'Delay']) {
+        await expect(unit.getByRole('slider', { name: knob })).toHaveCount(1);
+      }
+    }
+  });
+
+  test('drum samples load', async ({ request }) => {
+    for (const drum of DRUMS) {
+      const response = await request.get(`/electrostatic/${drum}.wav`);
+      expect(response.status(), drum).toBe(200);
+      expect(response.headers()['content-type'], drum).toMatch(/^audio\//);
+    }
+  });
+
+  test('plays, follows the song and stops', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const machine = page.locator('.machine');
+    const play = machine.getByRole('button', { name: 'Play Electrostatic' });
+
+    await play.click();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    await expect(play).toHaveAttribute('aria-pressed', 'true');
+    // A light runs on the kick, snare, rim, hat, clap, bass and lead
+    await expect(machine.locator('.now')).toHaveCount(7);
+    // A bar lasts two seconds
+    await expect(machine.locator('output')).toHaveText(`002/${last}`, { timeout: 8000 });
+
+    await play.click();
+    await expect(machine).not.toHaveAttribute('data-playing');
+    await expect(play).toHaveAttribute('aria-pressed', 'false');
+    expect(errors).toEqual([]);
+  });
+
+  test('switches turn the drums and synthesizers off and on', async ({ page }) => {
+    for (const name of ['Kick', 'Snare', 'Rim', 'Hat', 'Clap', 'Bass', 'Lead']) {
+      const button = page.locator('.machine').getByRole('button', { name, exact: true });
+      await button.click();
+      await expect(button).toHaveAttribute('aria-pressed', 'false');
+      await button.click();
+      await expect(button).toHaveAttribute('aria-pressed', 'true');
+    }
+  });
+
+  test('synthesizers switch between a sawtooth and a square wave', async ({ page }) => {
+    // As in the recording: the bass is a square wave and the lead a sawtooth wave
+    for (const [synth, first, second] of [
+      ['bass', 'Square', 'Saw'],
+      ['lead', 'Saw', 'Square'],
+    ]) {
+      const waves = page.locator(`[data-synth="${synth}"]`).getByRole('group', { name: 'Waveform' });
+      await expect(waves.getByRole('button', { name: first })).toHaveAttribute('aria-pressed', 'true');
+      await expect(waves.getByRole('button', { name: second })).toHaveAttribute('aria-pressed', 'false');
+      await waves.getByRole('button', { name: second }).click();
+      await expect(waves.getByRole('button', { name: second })).toHaveAttribute('aria-pressed', 'true');
+      await expect(waves.getByRole('button', { name: first })).toHaveAttribute('aria-pressed', 'false');
+    }
+  });
+
+  test('knobs turn with the keyboard and the mouse', async ({ page }) => {
+    const knob = page.locator('[data-synth="lead"]').getByRole('slider', { name: 'Cutoff' });
+    await expect(knob).toHaveValue('50');
+
+    await knob.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(knob).toHaveValue('51');
+
+    const box = (await knob.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 30, { steps: 3 });
+    await page.mouse.up();
+    await expect(knob).toHaveValue('72');
+  });
+
+  test('map of the song jumps to a bar', async ({ page }) => {
+    const machine = page.locator('.machine');
+    // The map is a grid of bars and shows the number of the pattern of each machine from the first bar on
+    await expect(machine.locator('.song line').first()).toBeAttached();
+    await expect(machine.locator('.song text[x="0%"]')).toHaveText(['1', '1', '1']);
+    const map = machine.getByRole('slider', { name: 'Position in the song' });
+    const position = machine.locator('output');
+
+    await map.focus();
+    await page.keyboard.press('End');
+    await expect(position).toHaveText(`${last}/${last}`);
+    const before = await machine.locator('.pattern').allTextContents();
+    await expect(map).toHaveAttribute('aria-valuenow', String(song.bars));
+    await page.keyboard.press('Home');
+    await expect(position).toHaveText(`001/${last}`);
+    // The first and the last bar have different patterns
+    expect(await machine.locator('.pattern').allTextContents()).not.toEqual(before);
+
+    const box = (await map.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(position).toHaveText(`${String(Math.floor(song.bars / 2) + 1).padStart(3, '0')}/${last}`);
+  });
+});

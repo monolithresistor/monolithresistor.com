@@ -8,6 +8,7 @@ menu:
 hero:
   image: ./hero.jpg
   alt: The three members of Monolith Resistor
+  electrostatic: true
 ---
 
 ## You have reached the website of Monolith Resistor
