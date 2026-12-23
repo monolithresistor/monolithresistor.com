@@ -26,6 +26,7 @@
     "@prismicio/react": "^3.6.0",
     "babel-plugin-styled-components": "^2.4.0",
     "gatsby": "^5.16.2",
+    "gatsby-adapter-netlify": "^1.4.1",
     "gatsby-plugin-manifest": "^5.17.0",
     "gatsby-plugin-styled-components": "^6.16.1",
     "react": "^19.3.1",
