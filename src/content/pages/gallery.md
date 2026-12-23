@@ -1,5 +1,6 @@
 ---
 title: Gallery
+color: '#3a1150'
 description: Photos of Monolith Resistor on stage and in the studio
 menu:
   label: Gallery

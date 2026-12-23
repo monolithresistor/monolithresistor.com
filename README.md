@@ -20,10 +20,10 @@ description: Shown by search engines and in shared links
 menu: # adds the page to the menu
   label: Gigs
   order: 6 # the smallest number comes first
-hero: # large image with the title on it
+color: '#4d0a10' # background of the menu, dark enough for white text
+hero: # large image at the top, instead of the title
   image: ./gigs.jpg # next to the Markdown file
   alt: What the image shows
-  titleStyle: light # or dark
 players: # shown after the text
   - title: A video
     youtube: D946A6pNFP4 # the part after "v=" in the video's address
@@ -39,7 +39,13 @@ hidden: true # asks search engines not to list the page
 ---
 ```
 
+In the text, a line with only `---` draws a line across the page. Leave an empty line above it, or the text above becomes a heading.
+
 A mistake in the settings stops the build with a message that names the file and the setting.
+
+## Look
+
+The site is black and white, except for the menu, which has its own dark colour on every page. The front page image is shown in black and white. Photos in the gallery are faded, turn into EGA graphics (`src/scripts/ega.ts`) under the mouse and open in their original colours, so add them as they are. Page titles are drawn as ANSI graphics (`src/components/AnsiTitle.astro`) in the colour of the page, or shown as text if they have letters that are not in the font, such as ä. The font is Acidscape1, made for TheDraw and copied from the [Text to ASCII Art Generator](https://patorjk.com/software/taag/). Colours, fonts and sizes are in `src/styles/global.css`, and the bad television signal and ASCII graphics on the front page image in `src/scripts/bad-signal.ts`.
 
 ## Contact form
 

@@ -1,5 +1,6 @@
 ---
 title: Videos
+color: '#0d2350'
 description: Watch Monolith Resistor play live
 menu:
   label: Videos

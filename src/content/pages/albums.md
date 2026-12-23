@@ -1,5 +1,6 @@
 ---
 title: Albums
+color: '#123a16'
 description: Listen to the albums of Monolith Resistor
 menu:
   label: Albums

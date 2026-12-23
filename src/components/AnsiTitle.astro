@@ -1,0 +1,137 @@
+---
+// A page title in the ANSI graphics of old bulletin boards. The letters are from Acidscape1, a font made for
+// the program TheDraw. They are drawn as SVG, because block characters rarely line up in the fonts of phones.
+import font from '../ansi/acidscape.txt?raw';
+
+interface Props {
+  title: string;
+  color?: string;
+}
+
+const { title, color = '#1c1c1c' } = Astro.props;
+
+// In the font file each letter starts with a line such as "a 7": the letter and its width.
+// The other lines have one of these for every character: its shape, its colour and the colour behind it.
+const characters: Record<string, [shape: string, front: string, back?: string]> = {
+  L: ['█', 'light'],
+  M: ['█', 'middle'],
+  D: ['█', 'dark'],
+  '^': ['▀', 'light'],
+  m: ['▀', 'middle'],
+  d: ['▀', 'dark'],
+  v: ['▄', 'light'],
+  w: ['▄', 'middle'],
+  q: ['▄', 'dark'],
+  a: ['▀', 'light', 'middle'],
+  b: ['▄', 'dark', 'middle'],
+  r: ['░', 'light', 'middle'],
+  t: ['▓', 'light', 'middle'],
+  x: ['░', 'dark', 'middle'],
+  y: ['▒', 'dark', 'middle'],
+  z: ['▓', 'dark', 'middle'],
+  1: ['░', 'middle'],
+  3: ['▓', 'middle'],
+  4: ['░', 'dark'],
+  6: ['▓', 'dark'],
+  '|': ['▐', 'dark'],
+};
+
+// A character is 4 x 8 pixels
+const shapes: Record<string, (x: number, y: number) => boolean> = {
+  '█': () => true,
+  '▀': (_, y) => y < 4,
+  '▄': (_, y) => y >= 4,
+  '▐': (x) => x >= 2,
+  '░': (x, y) => x === (y % 2) * 2,
+  '▒': (x, y) => (x + y) % 2 === 0,
+  '▓': (x, y) => x !== (y % 2) * 2,
+};
+
+const letters = new Map<string, { width: number; rows: string[] }>();
+let rows: string[] = [];
+for (const line of font.trimEnd().split(/\r?\n/)) {
+  const start = line.match(/^(\S) (\d+)$/);
+  if (start) {
+    rows = [];
+    letters.set(start[1], { width: Number(start[2]), rows });
+  } else {
+    rows.push(line);
+  }
+}
+
+// The colours are bright and normal versions of the colour of the page, like in the ANSI palette
+const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+const max = Math.max(r, g, b);
+const range = max - Math.min(r, g, b);
+const sector = max === r ? (g - b) / range : max === g ? 2 + (b - r) / range : 4 + (r - g) / range;
+const hue = range ? Math.round((sector * 60 + 360) % 360) : 0;
+const colors: Record<string, string> = {
+  light: `hsl(${hue} ${range ? 100 : 0}% 76%)`,
+  middle: `hsl(${hue} ${range ? 65 : 0}% 46%)`,
+  dark: '#555',
+};
+
+const names = title.toLowerCase().split(' ');
+// Titles with other letters are shown as text
+const drawable = names.every((name) => Array.from(name).every((letter) => letters.has(letter)));
+const words = !drawable
+  ? []
+  : names.map((name) => {
+      const parts = Array.from(name, (letter) => letters.get(letter)!);
+      const height = Math.max(...parts.map((part) => part.rows.length));
+      const lines = Array.from({ length: height }, (_, y) =>
+        parts.map((part) => (part.rows[y] ?? '').padEnd(part.width)).join(' ')
+      );
+      const width = lines[0].length;
+      const paths: Record<string, string> = { middle: '', light: '', dark: '' };
+      for (let y = 0; y < height * 8; y++) {
+        const pixel = (x: number) => {
+          const [shape, front, back] = characters[lines[y >> 3][x >> 2]] ?? [];
+          return shape && (shapes[shape](x % 4, y % 8) ? front : back);
+        };
+        // Neighbouring pixels of the same colour become one rectangle
+        for (let x = 0, start = 0; x < width * 4; x++) {
+          const name = pixel(x);
+          if (x + 1 === width * 4 || pixel(x + 1) !== name) {
+            if (name) {
+              paths[name] += `M${start} ${y}h${x + 1 - start}v1H${start}z`;
+            }
+            start = x + 1;
+          }
+        }
+      }
+      return { width, height, paths };
+    });
+---
+
+{drawable ? (
+  <h1 class="ansi">
+    <span class="visually-hidden">{title}</span>
+    {words.map(({ width, height, paths }) => (
+      <svg viewBox={`0 0 ${width * 4} ${height * 8}`} style={`--columns: ${width}`} aria-hidden="true">
+        {Object.entries(paths).map(([name, d]) => (
+          <path d={d} fill={colors[name]} />
+        ))}
+      </svg>
+    ))}
+  </h1>
+) : (
+  <h1>{title}</h1>
+)}
+
+<style>
+  .ansi {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 2rem;
+    margin-bottom: 1.5rem;
+  }
+
+  /* Whole pixels keep the dot patterns even */
+  svg {
+    width: calc(var(--columns) * clamp(4px, 1.45cqi, 16px));
+    width: calc(var(--columns) * round(down, clamp(4px, 1.45cqi, 16px), 1px));
+    max-width: 100%;
+    shape-rendering: crispEdges;
+  }
+</style>

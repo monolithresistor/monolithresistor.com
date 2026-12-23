@@ -32,9 +32,9 @@
   },
   "dependencies": {
     "@astrojs/markdown-satteri": "^0.5.1",
-    "@fontsource/francois-one": "^5.3.1",
-    "@fontsource/ubuntu-condensed": "^5.3.1",
-    "@fontsource/ubuntu-mono": "^5.3.1",
+    "@fontsource/concert-one": "^5.3.1",
+    "@fontsource/jersey-10": "^5.3.1",
+    "@fontsource/vt323": "^5.3.1",
     "astro": "^7.5.3",
     "sharp": "^0.35.6"
   },

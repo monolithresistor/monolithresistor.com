@@ -1,10 +1,11 @@
 ---
-import '@fontsource/francois-one/latin-400.css';
-import '@fontsource/ubuntu-condensed/latin-400.css';
-import '@fontsource/ubuntu-mono/latin-400.css';
+import '@fontsource/concert-one/latin-400.css';
+import '@fontsource/jersey-10/latin-400.css';
+import '@fontsource/vt323/latin-400.css';
 import '../styles/global.css';
-import headingFont from '@fontsource/francois-one/files/francois-one-latin-400-normal.woff2?url';
-import textFont from '@fontsource/ubuntu-condensed/files/ubuntu-condensed-latin-400-normal.woff2?url';
+import menuFont from '@fontsource/concert-one/files/concert-one-latin-400-normal.woff2?url';
+import headingFont from '@fontsource/jersey-10/files/jersey-10-latin-400-normal.woff2?url';
+import textFont from '@fontsource/vt323/files/vt323-latin-400-normal.woff2?url';
 import type { ImageMetadata } from 'astro';
 import { getImage } from 'astro:assets';
 import Footer from '../components/Footer.astro';
@@ -14,12 +15,19 @@ import logo from '../images/logo.png';
 interface Props {
   title: string;
   description?: string;
+  color?: string;
   image?: ImageMetadata;
   hidden?: boolean;
 }
 
 const siteName = 'Monolith Resistor';
-const { title, description = 'Acid/Electro House Music from Helsinki, Finland', image, hidden } = Astro.props;
+const {
+  title,
+  description = 'Acid/Electro House Music from Helsinki, Finland',
+  color,
+  image,
+  hidden,
+} = Astro.props;
 const pageTitle = title === siteName ? title : `${title} – ${siteName}`;
 
 // Social media expects 1200x630. The whole image is fitted in, because a crop would cut off faces.
@@ -28,7 +36,7 @@ const share = await getImage({
   width: 1200,
   height: 630,
   fit: 'contain',
-  background: '#3b28cc',
+  background: '#000000',
   format: 'jpg',
 });
 const shareUrl = new URL(share.src, Astro.site);
@@ -51,14 +59,15 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site);
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={shareUrl} />
     {hidden ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={pageUrl} />}
-    <meta name="theme-color" content="#3b28cc" />
+    <meta name="theme-color" content="#000000" />
     <link rel="icon" href="/favicon-32x32.png" type="image/png" />
     <link rel="apple-touch-icon" href="/icons/icon-192x192.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preload" href={menuFont} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={headingFont} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={textFont} as="font" type="font/woff2" crossorigin />
   </head>
-  <body>
+  <body style={color && `--menu-color: ${color}`}>
     <Header />
     <main>
       <slot />

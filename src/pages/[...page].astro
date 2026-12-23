@@ -1,6 +1,7 @@
 ---
 // Every Markdown file in src/content/pages becomes a page: contact.md is /contact/
 import { getCollection, render } from 'astro:content';
+import AnsiTitle from '../components/AnsiTitle.astro';
 import ContactForm from '../components/ContactForm.astro';
 import Gallery from '../components/Gallery.astro';
 import Hero from '../components/Hero.astro';
@@ -16,14 +17,14 @@ export async function getStaticPaths() {
 }
 
 const { page } = Astro.props;
-const { title, description, hero, players, gallery, contactForm, hidden } = page.data;
+const { title, description, color, hero, players, gallery, contactForm, hidden } = page.data;
 const { Content } = await render(page);
 ---
 
-<Layout title={title} description={description} image={hero?.image} hidden={hidden}>
+<Layout title={title} description={description} color={color} image={hero?.image} hidden={hidden}>
   {hero && <Hero title={title} hero={hero} />}
   <div class="wrapper text">
-    {!hero && <h1>{title}</h1>}
+    {!hero && <AnsiTitle title={title} color={color} />}
     <Content />
     {contactForm && <ContactForm />}
   </div>
@@ -34,7 +35,34 @@ const { Content } = await render(page);
 </Layout>
 
 <style is:global>
-  .text h2:not(:first-child) {
-    margin-top: calc(1rem + 2 * var(--padding) + 0.83em);
+  .text {
+    padding-bottom: 0;
+  }
+
+  .text > :is(p, ul, ol) {
+    max-width: 38em;
+  }
+
+  /* Headings beside the text on wide screens */
+  @media (min-width: 75em) {
+    .text:has(> h2) {
+      display: grid;
+      grid-template-columns: 2fr 3fr;
+      column-gap: 3rem;
+    }
+
+    .text > h2 {
+      grid-area: span 2 / 1;
+      margin: 0 0 1rem;
+    }
+
+    .text:has(> h2) > :not(h2) {
+      grid-column: 2;
+    }
+
+    .text:has(> h2) > hr {
+      grid-column: 1 / -1;
+      margin: 1.5rem 0 2.5rem;
+    }
   }
 </style>

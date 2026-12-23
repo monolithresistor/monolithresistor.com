@@ -1,48 +1,53 @@
 :root {
-  --text: #001514;
-  --background: #fbfffe;
-  --main: #3b28cc;
-  --accent-light: #f5b841;
-  --accent-dark: #6b0504;
-  --shadow: rgba(0, 0, 0, 0.75);
+  --black: #000;
+  --white: #f2f2ee;
 
-  --font-text: 'Ubuntu Condensed', sans-serif;
-  --font-heading: 'Francois One', sans-serif;
-  --font-code: 'Ubuntu Mono', monospace;
+  --font-text: 'VT323', 'Courier New', monospace;
+  --font-menu: 'Concert One', Impact, sans-serif;
+  --font-heading: 'Jersey 10', Impact, sans-serif;
 
-  --max-width: 1440px;
-  --padding: 8px;
-  --dash: 4px;
+  --grey: #1c1c1c;
 
+  /* The menu on the left on wide screens */
+  --menu-width: 300px;
+  --padding: 16px;
+  --padding-left: var(--padding);
+  /* Width of the pixels into which the menu dissolves */
+  --dither: 64px;
+
+  color-scheme: dark;
   font-family: var(--font-text);
-  font-size: 12px;
-  line-height: 1.15;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  font-size: 20px;
+  line-height: 1.25;
   -webkit-text-size-adjust: 100%;
 }
 
-/* Breakpoints: 480px, 768px and 992px */
+/* Breakpoints: 480px, 768px, 992px (menu on the left) and 1200px */
 @media (min-width: 30em) {
   :root {
-    --padding: 10px;
-    --dash: 6px;
-    font-size: 15px;
-  }
-}
-
-@media (min-width: 48em) {
-  :root {
-    --padding: 14px;
-    font-size: 18px;
+    font-size: 21px;
   }
 }
 
 @media (min-width: 62em) {
   :root {
-    --padding: 25px;
-    --dash: 10px;
+    --padding: 28px;
+    --padding-left: calc(var(--dither) + 20px);
     font-size: 24px;
+  }
+
+  body {
+    display: grid;
+    grid-template-columns: var(--menu-width) minmax(0, 1fr);
+  }
+
+  main,
+  footer {
+    grid-column: 2;
+  }
+
+  main {
+    grid-row: 1;
   }
 }
 
@@ -53,47 +58,129 @@
 }
 
 body {
+  position: relative;
   margin: 0;
-  color: var(--text);
-  background-color: var(--background);
+  color: var(--white);
+  background-color: var(--black);
+  overflow-wrap: break-word;
 }
 
-code,
-pre {
-  font-family: var(--font-code);
+/* The menu dissolves into pixels: to the right on wide screens, downwards on others */
+body::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 var(--menu-width);
+  z-index: 1;
+  display: none;
+  width: var(--dither);
+  background-color: var(--menu-color, var(--grey));
+  mask: url('./dither-right.png');
+  pointer-events: none;
+}
+
+header::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: var(--dither);
+  background-color: inherit;
+  mask: url('./dither-down.png');
+  pointer-events: none;
+}
+
+main > .wrapper:first-child {
+  padding-top: calc(var(--dither) + 8px);
+}
+
+@media (min-width: 62em) {
+  body::before {
+    display: block;
+  }
+
+  header::after {
+    display: none;
+  }
+
+  main > .wrapper:first-child {
+    padding-top: var(--padding);
+  }
+}
+
+/* For search engines and screen readers */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Sizes in cqi are relative to the content area, without the menu */
+main {
+  container-type: inline-size;
+  padding-bottom: 4rem;
 }
 
 h1,
 h2,
-h3,
-h4,
-h5,
-h6 {
+h3 {
   font-family: var(--font-heading);
-  color: var(--accent-dark);
+  font-weight: 400;
+  line-height: 0.85;
+  text-transform: uppercase;
 }
 
 h1 {
-  font-size: 2em;
-  margin: 0.67em 0;
+  margin: 0 0 0.25em;
+  font-size: clamp(96px, 24cqi, 340px);
+  line-height: 0.8;
+  /* A hard shadow in the colour of the page, one pixel of the letters wide */
+  text-shadow: 0.05em 0.05em var(--menu-color, var(--grey));
+}
+
+h2 {
+  margin: 2.5rem 0 1rem;
+  font-size: clamp(38px, 5cqi, 72px);
+}
+
+p {
+  margin: 0 0 1em;
+}
+
+/* A line of --- in Markdown */
+hr {
+  margin: 2.5rem 0;
+  border: 0;
+  border-top: 6px double var(--white);
+}
+
+hr + h2 {
+  margin-top: 0;
 }
 
 a {
-  color: var(--accent-dark);
-  transition: opacity 0.25s ease-in-out;
+  color: inherit;
+  text-underline-offset: 0.2em;
 }
 
-a:hover {
-  opacity: 0.75;
+p a:hover {
+  color: var(--black);
+  background-color: var(--white);
+}
+
+:focus-visible {
+  outline: 3px solid var(--white);
+  outline-offset: 3px;
+}
+
+::selection {
+  color: var(--black);
+  background-color: var(--white);
 }
 
 .wrapper {
-  width: 100%;
-  max-width: var(--max-width);
-  margin: 0 auto;
   padding: var(--padding);
-}
-
-.dashes {
-  border: var(--dash) dashed;
+  padding-left: var(--padding-left);
 }

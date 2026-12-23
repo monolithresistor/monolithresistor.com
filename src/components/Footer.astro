@@ -1,16 +1,32 @@
 <footer>
-  <div class="dashes"></div>
-  <div class="wrapper">
-    <div class="copyright">&copy; Monolith Resistor</div>
-  </div>
+  <span>&copy; Monolith Resistor</span>
 </footer>
 
 <style>
-  .dashes {
-    color: var(--main);
+  footer {
+    padding: var(--padding);
+    padding-left: var(--padding-left);
+    border-top: 6px double var(--white);
   }
 
-  .copyright {
-    margin-bottom: 25px;
+  /* At the bottom of the menu, when the window is high enough for both */
+  @media (min-width: 62em) and (min-height: 36em) {
+    footer {
+      position: sticky;
+      bottom: 0;
+      z-index: 2;
+      grid-area: 1 / 1;
+      align-self: end;
+      padding: var(--padding);
+      border: 0;
+      /* The mouse is over the menu here too */
+      pointer-events: none;
+    }
+
+    /* Readable on top of the static */
+    :global(.static) ~ footer span {
+      background-color: var(--black);
+      box-shadow: 0 0 0 6px var(--black);
+    }
   }
 </style>

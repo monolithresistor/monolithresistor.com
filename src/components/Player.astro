@@ -55,29 +55,47 @@ const src = isVideo ? `https://www.youtube.com/embed/${player.youtube}` : soundc
 </script>
 
 <style>
+  section {
+    margin-top: 3rem;
+  }
+
   h3 {
+    position: relative;
+    isolation: isolate;
+    width: fit-content;
     margin: 0;
-    padding: 5px 10px;
-    color: var(--background);
-    background-color: var(--accent-dark);
+    padding: 0.2em 0.45em;
+    font-size: clamp(26px, 3.2cqi, 44px);
+    color: var(--black);
+  }
+
+  h3::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-color: var(--white);
   }
 
   iframe {
+    display: block;
     width: 100%;
     border: 0;
   }
 
-  .video span {
-    display: block;
-    max-width: var(--max-width);
-    margin: 0 auto;
-    padding: 0 var(--padding);
+  .video {
+    padding: 0 var(--padding) 0 var(--padding-left);
   }
 
-  /* 16:9, but never taller than the window */
+  /* 16:9, but never taller than the window. */
   .video iframe {
-    display: block;
     aspect-ratio: 16 / 9;
     max-height: 100vh;
+    background-color: #111;
+  }
+
+  /* SoundCloud's player is always white, so show its negative */
+  .wrapper iframe {
+    filter: invert(1) grayscale(1) contrast(1.15);
   }
 </style>

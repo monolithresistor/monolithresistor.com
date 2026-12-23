@@ -1,5 +1,6 @@
 ---
 title: Thank you!
+color: '#4f2d05'
 description: Your message has been sent
 hidden: true
 ---

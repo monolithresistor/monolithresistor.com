@@ -1,0 +1,268 @@
+! 3
+raM
+xMx
+yMy
+ddd
+DD6
+ dd
+? 8
+
+raMmmMMw
+  wwwxyz
+  bz64
+  dddd
+  ddd
+0 8
+
+xat^^rav
+yMx  MMM
+zbz1 xb3
+DDD  zDD
+ dddddd
+1 4
+
+wxMx
+ yMy
+ zbz
+ DD6
+  dd
+2 8
+
+^^^^^taq
+MMMmmmd
+3bx 1zbz
+DDz  zDD
+dddddddd
+3 8
+
+wMr^^tax
+xyz  xMy
+   qqzbz
+qqq  DDD
+ddddddd
+4 8
+
+xat  rMw
+yMx  xMy
+zbz1 zbz
+dddddDDD
+     ddd
+5 8
+
+xar^^^^^
+mmmmmxMx
+xby1 ybz
+DDz  zDD
+ dddddd
+6 8
+
+wat^^^^^
+yMx^^LMw
+zbz1 xb3
+DDD  zDD
+ dddddd
+7 8
+
+MMrmmtaw
+    wxMy
+  1  zbz
+     DDD
+     dd
+8 8
+
+wat^^LLv
+wMx^^LMw
+zbz1 xb3
+DDD  zDD
+ dddddd
+9 8
+
+raxmmaat
+xMy  xMr
+zbz  yMz
+ ddddzbD
+     ddd
+a 7
+
+ ^^^^aa
+xMr^^xM
+zM3 4zM
+DbD  DD
+ ddddDD
+b 8
+rat^^
+xat^^tar
+yMx  rMM
+zbz1 xb3
+DDD  zDD
+ dddddd
+c 8
+
+xat^^^^^
+yMx  MMM
+zbz1 xb3
+DDD  zDD
+ dddddd
+d 8
+   ^^tar
+xarmmxMx
+yMx  yMy
+zbz1 zDz
+DDD  DDD
+ dddddd
+e 8
+
+xat^^rMw
+yMx  xMy
+zbz1 zbz
+DDDddddd
+ ddddddd
+f 8
+watL^tar
+xat  rMM
+yMxw
+zbz  1
+DDD
+ dd
+g 8
+
+xat^^tar
+yMx  rMM
+zbz1 xb3
+DDD  zDD
+ ddddDD6
+   dddd
+h 8
+rat^^
+xat^^taw
+yMx  rMM
+zbz1 xb3
+DDD  zDD
+ddd  DDD
+i 3
+
+^^^
+MMx
+xMz
+zD6
+ dd
+j 4
+ Mar
+ xMx
+ yMy
+ zbz
+|6DD
+ddd
+k 8
+rat  vL^
+xat^^tvw
+yMx  rMM
+zbz1 xb3
+DDD  zDD
+ddd  DDD
+l 3
+raM
+xMx
+yMy
+zbz
+DD6
+ dd
+m 13
+
+xat^^tav^^tav
+yMx  rMM  rMr
+zbz1 xb3  xb3
+DD6  zDD 4zDD
+ddd  ddd  DDD
+n 8
+
+xMrmmxMw
+yMx  yMy
+zbz1 zDz
+DDD  DDD
+ddd  DD6
+o 8
+
+xat^^rav
+yMx  MMM
+zbz1 xb3
+DDD  zDD
+ dddddd
+p 8
+
+xat^^tav
+yMx  rMr
+zbz1 xb3
+DDD  zDD
+DDDdddd
+q 8
+
+vat^^tax
+rMr  xMy
+3bx 1zbz
+DDz  DDD
+ ddddDDD
+r 8
+
+xat^^tav
+yMx  rMM
+zbz1 xb3
+DD6  ddd
+ddd
+s 8
+
+zat^^^^^
+ddmmmMMM
+zbz1 xb3
+DDz  zDD
+ddddddd
+t 8
+rat^^
+xat^^tar
+yMx
+zbz1
+DDD  zDD
+ dddddd
+u 8
+
+xat  taa
+yMx  rMM
+zbz1 xb3
+DDD  zDD
+ dddddd
+v 8
+
+xat  taa
+yMx  rMM
+zbz1 xb3
+DDD  zDD
+ ddddddd
+w 13
+
+xat  taa  taa
+yMx  rMM  rMM
+zbz1 xb3  xb3
+DDD  zDD 4zDD
+ dddd dd6dddd
+x 8
+
+xMr  xMw
+yMx  yMy
+wbzmdzDq
+DDD  DDD
+ddd  DD6
+y 8
+
+xat  tar
+yMx  MMM
+zbz1 xb3
+DDD  zDD
+ ddddDDD
+  ddddd
+z 8
+
+^^^^^taz
+MMMmmmdd
+3bx 1zbz
+DDz  zDD
+ ddddddd

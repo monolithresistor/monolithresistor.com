@@ -24,10 +24,13 @@ const pages = defineCollection({
       description: z.string().optional(),
       /** Adds the page to the menu; the smallest number comes first */
       menu: z.strictObject({ label: z.string(), order: z.number() }).optional(),
-      /** Large image at the top with the title on it. Also used in shared links. */
-      hero: z
-        .strictObject({ image: image(), alt: z.string(), titleStyle: z.enum(['light', 'dark']) })
+      /** Background of the menu. Dark enough for white text. */
+      color: z
+        .string()
+        .regex(/^#[0-9a-f]{6}$/i, 'Use a colour like #4d0a10')
         .optional(),
+      /** Large image at the top, instead of the title. Also used in shared links. */
+      hero: z.strictObject({ image: image(), alt: z.string() }).optional(),
       /** Music and video players after the text */
       players: z.array(z.union([youtube, soundcloud])).default([]),
       /** Photos after the text */

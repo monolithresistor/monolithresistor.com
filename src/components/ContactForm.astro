@@ -28,14 +28,14 @@
 <style>
   form {
     display: grid;
-    gap: 1rem;
-    max-width: 30em;
-    margin: 1.5rem 0;
+    gap: 1.25rem;
+    max-width: 38em;
+    margin: 2rem 0;
   }
 
   label {
     display: grid;
-    gap: 0.25rem;
+    gap: 0.3rem;
   }
 
   input,
@@ -44,16 +44,16 @@
     font: inherit;
     /* Below 16px, iPhones zoom in when a field is selected */
     font-size: max(16px, 1rem);
-    border: 2px solid var(--main);
+    border: 6px double var(--white);
     border-radius: 0;
   }
 
   input,
   textarea {
     width: 100%;
-    padding: 0.4em 0.5em;
-    color: var(--text);
-    background-color: #fff;
+    padding: 0.6em;
+    color: var(--white);
+    background-color: var(--black);
   }
 
   textarea {
@@ -62,20 +62,23 @@
 
   button {
     justify-self: start;
-    padding: 0.4em 1.5em;
+    padding: 0.2em 0.8em;
     font-family: var(--font-heading);
-    color: var(--background);
-    background-color: var(--main);
+    font-size: 40px;
+    text-transform: uppercase;
+    color: var(--black);
+    background-color: var(--white);
     cursor: pointer;
   }
 
-  button:hover {
-    border-color: var(--accent-dark);
-    background-color: var(--accent-dark);
+  button:hover,
+  :is(input, textarea):focus {
+    color: var(--black);
+    background-color: var(--white);
   }
 
-  :is(input, textarea, button):focus-visible {
-    outline: 3px solid var(--accent-light);
-    outline-offset: 2px;
+  button:hover {
+    color: var(--white);
+    background-color: var(--black);
   }
 </style>
