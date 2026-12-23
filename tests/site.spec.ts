@@ -184,8 +184,25 @@ test.describe('metadata', () => {
     for (const key of ['og:image', 'twitter:image']) {
       await expect(meta(page, key)).toHaveAttribute('content', /^https:\/\//);
     }
+    // The front page shares the Prismic image
+    const image = await meta(page, 'og:image').getAttribute('content');
+    expect(image).toContain(doc.image.url.split('?')[0]);
+    const response = await request.get(image!);
+    expect(response.ok()).toBe(true);
+    expect(response.headers()['content-type']).toBe('image/jpeg');
+  });
+
+  test('404 page shares the logo', async ({ page, request }) => {
+    await page.goto('/no-such-page');
     const image = await meta(page, 'og:image').getAttribute('content');
     expect((await request.get(new URL(image!).pathname)).ok()).toBe(true);
+  });
+
+  test('language and main heading', async ({ page, request }) => {
+    expect(await (await request.get('/')).text()).toMatch(/<html[^>]* lang="en"/);
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page.locator('h1')).toHaveText([doc.title]);
   });
 
   // Broken in the 2020 build: the 404 page had an empty title.
