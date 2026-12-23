@@ -28,7 +28,6 @@ const pages = readdirSync(dir, { recursive: true, encoding: 'utf8' })
     };
   });
 const front = pages.find(({ path }) => path === '/')!;
-const players = front.data.players ?? [];
 
 // Third-party players are slow and not under test.
 test.beforeEach(async ({ page }) => {
@@ -154,43 +153,46 @@ test.describe('site', () => {
   });
 });
 
-test.describe('players', () => {
-  test('have the right addresses', async ({ page }) => {
-    await page.goto('/');
-    await scrollThroughPlayers(page);
-    const sources = await embeds(page).evaluateAll((els) => els.map((el) => (el as HTMLIFrameElement).src));
-    expect(sources).toHaveLength(players.length);
-    players.forEach(({ youtube, soundcloud }, i) => {
-      const url = new URL(sources[i]);
-      if (youtube) {
-        expect(url.href).toBe(`https://www.youtube.com/embed/${youtube}`);
-      } else {
-        expect(url.host).toBe('w.soundcloud.com');
-        expect(url.searchParams.get('url')).toBe(`https://api.soundcloud.com/playlists/${soundcloud}`);
-        expect(url.searchParams.get('auto_play')).toBe('false');
-      }
+for (const { path, data } of pages.filter(({ data }) => data.players?.length)) {
+  const players = data.players!;
+  test.describe(`players on ${path}`, () => {
+    test('have the right addresses', async ({ page }) => {
+      await page.goto(path);
+      await scrollThroughPlayers(page);
+      const sources = await embeds(page).evaluateAll((els) => els.map((el) => (el as HTMLIFrameElement).src));
+      expect(sources).toHaveLength(players.length);
+      players.forEach(({ youtube, soundcloud }, i) => {
+        const url = new URL(sources[i]);
+        if (youtube) {
+          expect(url.href).toBe(`https://www.youtube.com/embed/${youtube}`);
+        } else {
+          expect(url.host).toBe('w.soundcloud.com');
+          expect(url.searchParams.get('url')).toBe(`https://api.soundcloud.com/playlists/${soundcloud}`);
+          expect(url.searchParams.get('auto_play')).toBe('false');
+        }
+      });
+    });
+
+    // YouTube shows error 153 without a referrer. Hosting headers can remove it, so run this against previews too.
+    test('are requested with the site as referrer', async ({ page, baseURL }) => {
+      const referrers: (string | undefined)[] = [];
+      page.on('request', (request) => {
+        if (/youtube\.com|soundcloud\.com/.test(request.url())) {
+          referrers.push(request.headers().referer);
+        }
+      });
+      await page.goto(path);
+      await scrollThroughPlayers(page);
+      await expect.poll(() => referrers).toEqual(players.map(() => `${new URL(baseURL!).origin}/`));
+    });
+
+    test('below the window are not loaded up front', async ({ page }) => {
+      const requests = collectRequests(page, /youtube\.com|soundcloud\.com/);
+      await page.goto(path, { waitUntil: 'networkidle' });
+      expect(requests.length).toBeLessThanOrEqual(1);
     });
   });
-
-  // YouTube shows error 153 without a referrer. Hosting headers can remove it, so run this against previews too.
-  test('are requested with the site as referrer', async ({ page, baseURL }) => {
-    const referrers: (string | undefined)[] = [];
-    page.on('request', (request) => {
-      if (/youtube\.com|soundcloud\.com/.test(request.url())) {
-        referrers.push(request.headers().referer);
-      }
-    });
-    await page.goto('/');
-    await scrollThroughPlayers(page);
-    await expect.poll(() => referrers).toEqual(players.map(() => `${new URL(baseURL!).origin}/`));
-  });
-
-  test('below the window are not loaded up front', async ({ page }) => {
-    const requests = collectRequests(page, /youtube\.com|soundcloud\.com/);
-    await page.goto('/', { waitUntil: 'networkidle' });
-    expect(requests.length).toBeLessThanOrEqual(1);
-  });
-});
+}
 
 test.describe('contact form', () => {
   test('is set up for Netlify', async ({ page, request }) => {
@@ -231,9 +233,6 @@ test.describe('layout', () => {
   for (const { width, height, fontSize, hero } of sizes) {
     test(`${width}x${height}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
-      await page.goto('/contact/');
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-
       await page.goto('/');
       const image = page.getByAltText(front.data.hero!.alt);
       await expect(image).toBeVisible();
@@ -244,15 +243,20 @@ test.describe('layout', () => {
       }));
       expect(root).toEqual({ fontSize, scrollWidth: width });
 
-      // Videos are 16:9 but never taller than the window
-      const heights = await embeds(page).evaluateAll((els) =>
-        els.map((el) => el.getBoundingClientRect().height)
-      );
-      expect(heights).toHaveLength(players.length);
-      players.forEach((player, i) => {
-        const expected = player.youtube ? Math.min(width * 0.5625, height) : (player.height ?? 450);
-        expect(Math.abs(heights[i] - expected)).toBeLessThanOrEqual(1);
-      });
+      for (const { path, data } of pages) {
+        await page.goto(path);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(width);
+        // Videos are 16:9 but never taller than the window
+        const heights = await embeds(page).evaluateAll((els) =>
+          els.map((el) => el.getBoundingClientRect().height)
+        );
+        const players = data.players ?? [];
+        expect(heights).toHaveLength(players.length);
+        players.forEach((player, i) => {
+          const expected = player.youtube ? Math.min(width * 0.5625, height) : (player.height ?? 450);
+          expect(Math.abs(heights[i] - expected)).toBeLessThanOrEqual(1);
+        });
+      }
     });
   }
 });

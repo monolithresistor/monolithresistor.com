@@ -6,7 +6,8 @@ The website of Monolith Resistor, built with [Astro](https://astro.build) and ho
 
 Every page is a Markdown file in `src/content/pages`. Changes go live when they are merged to `master`.
 
-- **Front page:** `index.md`. The text is below the second `---`. The settings above it hold the title, the large image and the players.
+- **Front page:** `index.md`. The text is below the second `---`. The settings above it hold the title, the large image and the videos.
+- **Albums:** `albums.md`. Add a new album to `players`.
 - **New page:** add a file. For example, `gigs.md` becomes `/gigs/`.
 
 A page can have these settings. Only `title` is required.
@@ -17,7 +18,7 @@ title: Gigs
 description: Shown by search engines and in shared links
 menu: # adds the page to the menu
   label: Gigs
-  order: 2 # the smallest number comes first
+  order: 4 # the smallest number comes first
 hero: # large image with the title on it
   image: ./gigs.jpg # next to the Markdown file
   alt: What the image shows

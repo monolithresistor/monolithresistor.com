@@ -3,7 +3,7 @@ import { getCollection } from 'astro:content';
 import Logo from './Logo.astro';
 
 const menu = (await getCollection('pages'))
-  .flatMap(({ id, data }) => (data.menu ? [{ href: `/${id}/`, ...data.menu }] : []))
+  .flatMap(({ id, data }) => (data.menu ? [{ href: id === 'index' ? '/' : `/${id}/`, ...data.menu }] : []))
   .sort((a, b) => a.order - b.order);
 ---
 
@@ -33,7 +33,7 @@ const menu = (await getCollection('pages'))
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    column-gap: 1.5rem;
+    gap: 0.75rem 1.5rem;
   }
 
   nav {
