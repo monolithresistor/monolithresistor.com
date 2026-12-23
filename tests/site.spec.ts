@@ -74,7 +74,7 @@ test.describe('content', () => {
     const expected = slices('iframe');
     await expect(page.locator('h3')).toHaveText(expected.map((s) => s.iframe_title));
     const rendered = await page
-      .locator('iframe')
+      .locator('#___gatsby iframe')
       .evaluateAll((els) => els.map((el) => ({ title: el.getAttribute('title'), src: el.getAttribute('src') })));
     expect(rendered).toEqual(expected.map((s) => ({ title: s.iframe_title, src: s.iframe_link.url })));
   });
@@ -177,7 +177,7 @@ test.describe('layout', () => {
       );
       await expect(async () => {
         const heights = await page
-          .locator('iframe')
+          .locator('#___gatsby iframe')
           .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
         expect(heights).toHaveLength(expected.length);
         heights.forEach((h, i) => expect(Math.abs(h - expected[i])).toBeLessThanOrEqual(1));
