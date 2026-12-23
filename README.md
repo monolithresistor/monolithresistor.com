@@ -8,6 +8,7 @@ Every page is a Markdown file in `src/content/pages`. Changes go live when they 
 
 - **Front page:** `index.md`. The text is below the second `---`. The settings above it hold the title and the large image.
 - **Albums and videos:** `albums.md` and `videos.md`. Add new ones to `players`.
+- **Gallery:** `gallery.md`. Put the photo in the `gallery` folder and add it to `gallery` in the file.
 - **New page:** add a file. For example, `gigs.md` becomes `/gigs/`.
 
 A page can have these settings. Only `title` is required.
@@ -18,7 +19,7 @@ title: Gigs
 description: Shown by search engines and in shared links
 menu: # adds the page to the menu
   label: Gigs
-  order: 5 # the smallest number comes first
+  order: 6 # the smallest number comes first
 hero: # large image with the title on it
   image: ./gigs.jpg # next to the Markdown file
   alt: What the image shows
@@ -29,6 +30,10 @@ players: # shown after the text
   - title: An album
     soundcloud: 1649567314 # playlist number from SoundCloud's embed code
     height: 646 # in pixels
+gallery: # photos shown after the text
+  - image: ./gallery/stage.jpg
+    alt: What the photo shows
+    large: true # takes four times the space; leave out for a small one
 contactForm: true
 hidden: true # asks search engines not to list the page
 ---

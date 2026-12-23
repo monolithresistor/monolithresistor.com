@@ -11,6 +11,7 @@ interface Frontmatter {
   menu?: { label: string; order: number };
   hero?: { alt: string };
   players?: { title: string; youtube?: string; soundcloud?: number; height?: number }[];
+  gallery?: { alt: string; large?: boolean }[];
   contactForm?: boolean;
   hidden?: boolean;
 }
@@ -190,6 +191,44 @@ for (const { path, data } of pages.filter(({ data }) => data.players?.length)) {
       const requests = collectRequests(page, /youtube\.com|soundcloud\.com/);
       await page.goto(path, { waitUntil: 'networkidle' });
       expect(requests.length).toBeLessThanOrEqual(1);
+    });
+  });
+}
+
+for (const { path, data } of pages.filter(({ data }) => data.gallery?.length)) {
+  const photos = data.gallery!;
+  test.describe(`gallery on ${path}`, () => {
+    test('shows every photo', async ({ page }) => {
+      await page.goto(path);
+      const images = page.locator('.gallery img');
+      await expect(images).toHaveCount(photos.length);
+      for (const [i, { alt }] of photos.entries()) {
+        const image = images.nth(i);
+        await expect(image).toHaveAttribute('alt', alt);
+        await image.scrollIntoViewIfNeeded();
+        await expect
+          .poll(() => image.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0))
+          .toBe(true);
+      }
+    });
+
+    test('opens photos in a larger view', async ({ page }) => {
+      await page.goto(path);
+      const dialog = page.getByRole('dialog');
+      const large = dialog.locator('img');
+      await expect(dialog).toBeHidden();
+      await page.locator('.gallery a').first().click();
+      await expect(large).toHaveAttribute('alt', photos[0].alt);
+      await expect
+        .poll(() => large.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0))
+        .toBe(true);
+      await page.keyboard.press('ArrowLeft');
+      await expect(large).toHaveAttribute('alt', photos.at(-1)!.alt);
+      await dialog.getByRole('button', { name: 'Next' }).click();
+      await expect(large).toHaveAttribute('alt', photos[0].alt);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      await expect(page).toHaveURL(path);
     });
   });
 }

@@ -30,6 +30,10 @@ const pages = defineCollection({
         .optional(),
       /** Music and video players after the text */
       players: z.array(z.union([youtube, soundcloud])).default([]),
+      /** Photos after the text */
+      gallery: z
+        .array(z.strictObject({ image: image(), alt: z.string(), large: z.boolean().default(false) }))
+        .default([]),
       contactForm: z.boolean().default(false),
       /** Asks search engines not to list the page */
       hidden: z.boolean().default(false),
