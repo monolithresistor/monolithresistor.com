@@ -1,0 +1,685 @@
+---
+// Electrostatic played live by a drum machine and two bass synthesizers.
+// The sound is made in src/scripts/electrostatic.ts.
+import {
+  DRUMS,
+  KNOBS,
+  STEPS,
+  SYNTHS,
+  defaults,
+  drumPattern,
+  song,
+  synthPattern,
+  type Synth,
+} from '../scripts/electrostatic';
+
+const drumNames = { bd: 'Kick', sd: 'Snare', rs: 'Rim', ch: 'Hat', cp: 'Clap' };
+const knobNames = { cutoff: 'Cutoff', resonance: 'Reso', env: 'Env', drive: 'Drive', delay: 'Delay' };
+const synthNames = { bass: 'Bass', lead: 'Lead' };
+
+const settings = defaults();
+const steps = Array.from({ length: STEPS }, (_, index) => index);
+const bars = Array.from({ length: song.bars }, (_, index) => index);
+
+// Which machines play in each bar, for the map of the song
+const rows = [
+  (bar: number) => DRUMS.some((drum) => /[1-9]/.test(drumPattern(bar)[drum])),
+  ...SYNTHS.map((synth: Synth) => (bar: number) => synthPattern(synth, bar).n.some(Boolean)),
+];
+---
+
+<section class="machine wrapper" aria-labelledby="machine-title" data-bars={song.bars}>
+  <div class="transport">
+    <button class="play" type="button" aria-pressed="false">
+      <span class="icon" aria-hidden="true"></span>
+      <span class="visually-hidden">Play Electrostatic</span>
+    </button>
+    <div class="title">
+      <h2 id="machine-title">Electrostatic</h2>
+      <p>Our track, played live in your browser. Mute the drums and turn the knobs.</p>
+    </div>
+    <canvas class="scope" width="96" height="32" aria-hidden="true"></canvas>
+    <output class="position" aria-label="Bar">
+      001/{String(song.bars).padStart(3, '0')}
+    </output>
+  </div>
+
+  <div
+    class="song"
+    role="slider"
+    tabindex="0"
+    aria-label="Position in the song"
+    aria-valuemin="1"
+    aria-valuemax={song.bars}
+    aria-valuenow="1"
+    aria-valuetext={`Bar 1 of ${song.bars}`}
+  >
+    <svg viewBox={`0 0 ${song.bars} 3`} preserveAspectRatio="none" aria-hidden="true">
+      {rows.flatMap((active, row) =>
+        bars.filter(active).map((bar) => <rect x={bar} y={row} width="1" height="1" />)
+      )}
+    </svg>
+    <div class="played"></div>
+  </div>
+
+  <div class="units">
+    <div class="unit">
+      <h3>
+        TR-909 <small>Drums</small>
+      </h3>
+      {DRUMS.map((drum) => (
+        <div class="row">
+          <button class="switch" type="button" aria-pressed="true" data-drum={drum}>
+            {drumNames[drum]}
+          </button>
+          <div class="steps" data-row={drum} aria-hidden="true">
+            {steps.map((step) => (
+              <i style={`--v:${Number(drumPattern(0)[drum][step]) / 9 || 0}`} />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+
+    {SYNTHS.map((synth) => (
+      <div class="unit" data-synth={synth}>
+        <h3>
+          TB-303 <small>{synthNames[synth]}</small>
+        </h3>
+        <div class="row">
+          <button class="switch" type="button" aria-pressed="true" data-power>
+            {synthNames[synth]}
+          </button>
+          <div class="steps notes" data-row={synth} aria-hidden="true">
+            {steps.map(() => (
+              <i />
+            ))}
+          </div>
+        </div>
+        <div class="knobs">
+          {KNOBS.map((knob) => (
+            <label class="knob">
+              <span class="dial" style={`--v:${settings[synth][knob]}`}>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={settings[synth][knob] * 100}
+                  data-knob={knob}
+                  data-default={settings[synth][knob] * 100}
+                />
+              </span>
+              <span>{knobNames[knob]}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+    ))}
+  </div>
+</section>
+
+<script>
+  import {
+    DRUMS,
+    STEP,
+    STEPS,
+    SYNTHS,
+    createEngine,
+    defaults,
+    drumPattern,
+    loadSamples,
+    song,
+    synthPattern,
+    type Drum,
+    type Engine,
+    type Knob,
+    type Synth,
+  } from '../scripts/electrostatic';
+
+  const root = document.querySelector<HTMLElement>('.machine');
+
+  if (root) {
+    const playButton = root.querySelector<HTMLButtonElement>('.play')!;
+    const position = root.querySelector('output')!;
+    const slider = root.querySelector<HTMLElement>('.song')!;
+    const played = root.querySelector<HTMLElement>('.played')!;
+    const scope = root.querySelector('canvas')!;
+    const rows = new Map(
+      Array.from(root.querySelectorAll<HTMLElement>('.steps'), (row) => [
+        row.dataset.row!,
+        Array.from(row.children),
+      ])
+    );
+
+    const total = song.bars * STEPS;
+    const settings = defaults();
+    let context: AudioContext | undefined;
+    let samples: Record<Drum, AudioBuffer> | undefined;
+    let engine: Engine | undefined;
+    let timer = 0;
+    // The bar where the song starts or is, and the step shown on the screen
+    let bar = 0;
+    let shown = -1;
+    let startStep = 0;
+    let startTime = 0;
+    let nextStep = 0;
+
+    // Notes are drawn as a piano roll between the lowest and highest note of the synthesizer
+    const range = Object.fromEntries(
+      SYNTHS.map((synth) => {
+        const notes = song[synth].patterns.flatMap((pattern) => pattern.n).filter(Boolean);
+        return [synth, { low: Math.min(...notes), span: Math.max(...notes) - Math.min(...notes) }];
+      })
+    ) as Record<Synth, { low: number; span: number }>;
+
+    function drawBar() {
+      for (const drum of DRUMS) {
+        const pattern = drumPattern(bar)[drum];
+        rows.get(drum)!.forEach((cell, step) => {
+          (cell as HTMLElement).style.setProperty('--v', String(Number(pattern[step]) / 9 || 0));
+        });
+      }
+      for (const synth of SYNTHS) {
+        const pattern = synthPattern(synth, bar);
+        rows.get(synth)!.forEach((cell, step) => {
+          const note = pattern.n[step];
+          (cell as HTMLElement).style.setProperty(
+            '--p',
+            String((note - range[synth].low) / range[synth].span)
+          );
+          cell.classList.toggle('note', note > 0);
+          cell.classList.toggle('accent', pattern.a[step] === '1');
+          cell.classList.toggle('slide', note > 0 && pattern.s[step] === '1');
+        });
+      }
+      position.textContent = `${String(bar + 1).padStart(3, '0')}/${String(song.bars).padStart(3, '0')}`;
+      slider.setAttribute('aria-valuenow', String(bar + 1));
+      slider.setAttribute('aria-valuetext', `Bar ${bar + 1} of ${song.bars}`);
+    }
+
+    function drawStep(step: number) {
+      if (step === shown) return;
+      for (const cells of rows.values()) {
+        cells[shown % STEPS]?.classList.remove('now');
+        if (step >= 0) cells[step % STEPS].classList.add('now');
+      }
+      shown = step;
+      if (step < 0) return;
+      played.style.width = `${((step + 1) / total) * 100}%`;
+      if (Math.floor(step / STEPS) !== bar) {
+        bar = Math.floor(step / STEPS);
+        drawBar();
+      }
+    }
+
+    /** Hands the next notes to the machines a moment before they are heard */
+    function pump() {
+      if (!context || !engine) return;
+      // A tab in the background gets to run only about once a second
+      const ahead = document.hidden ? 1.6 : 0.2;
+      while (nextStep < total && startTime + (nextStep - startStep) * STEP < context.currentTime + ahead) {
+        engine.schedule(nextStep, startTime + (nextStep - startStep) * STEP);
+        nextStep += 1;
+      }
+    }
+
+    const waveform = new Uint8Array(512);
+    const pen = scope.getContext('2d')!;
+
+    function frame() {
+      if (!context || !engine) return;
+      const step = startStep + Math.floor((context.currentTime - startTime) / STEP);
+      if (step >= total) {
+        stop();
+        seek(0);
+        return;
+      }
+      drawStep(Math.max(startStep, step));
+
+      engine.analyser.getByteTimeDomainData(waveform);
+      pen.clearRect(0, 0, scope.width, scope.height);
+      pen.fillStyle = getComputedStyle(scope).color;
+      for (let x = 0; x < scope.width; x += 1) {
+        const y = Math.round((waveform[x * 5] / 255) * (scope.height - 1));
+        pen.fillRect(x, y, 1, 1);
+      }
+      requestAnimationFrame(frame);
+    }
+
+    function start() {
+      if (!context || !samples) return;
+      engine = createEngine(context, samples, settings);
+      startStep = bar * STEPS;
+      nextStep = startStep;
+      startTime = context.currentTime + 0.06;
+      pump();
+      timer = window.setInterval(pump, 25);
+      root!.dataset.playing = '';
+      playButton.setAttribute('aria-pressed', 'true');
+      requestAnimationFrame(frame);
+    }
+
+    function stop() {
+      clearInterval(timer);
+      engine?.stop();
+      engine = undefined;
+      delete root!.dataset.playing;
+      playButton.setAttribute('aria-pressed', 'false');
+      pen.clearRect(0, 0, scope.width, scope.height);
+    }
+
+    async function play() {
+      // Browsers let sound start only from a click
+      context ??= new AudioContext({ latencyHint: 'interactive' });
+      const resumed = context.resume();
+      try {
+        samples ??= await loadSamples(context);
+        await resumed;
+      } catch {
+        root!.dataset.failed = '';
+        return;
+      }
+      if (!engine) start();
+    }
+
+    function seek(to: number) {
+      bar = Math.min(song.bars - 1, Math.max(0, to));
+      const playing = Boolean(engine);
+      if (playing) stop();
+      drawStep(-1);
+      played.style.width = `${(bar / song.bars) * 100}%`;
+      drawBar();
+      if (playing) start();
+    }
+
+    playButton.addEventListener('click', () => (engine ? stop() : void play()));
+    document.addEventListener('visibilitychange', pump);
+
+    const barAt = (event: PointerEvent) => {
+      const box = slider.getBoundingClientRect();
+      return Math.floor(((event.clientX - box.left) / box.width) * song.bars);
+    };
+    slider.addEventListener('pointerdown', (event) => {
+      slider.setPointerCapture(event.pointerId);
+      seek(barAt(event));
+    });
+    slider.addEventListener('pointermove', (event) => {
+      if (slider.hasPointerCapture(event.pointerId) && barAt(event) !== bar) seek(barAt(event));
+    });
+    slider.addEventListener('keydown', (event) => {
+      const jumps: Record<string, number> = {
+        ArrowRight: bar + 1,
+        ArrowUp: bar + 1,
+        ArrowLeft: bar - 1,
+        ArrowDown: bar - 1,
+        PageUp: bar + 8,
+        PageDown: bar - 8,
+        Home: 0,
+        End: song.bars - 1,
+      };
+      if (!(event.key in jumps)) return;
+      event.preventDefault();
+      seek(jumps[event.key]);
+    });
+
+    for (const button of root.querySelectorAll<HTMLButtonElement>('.switch')) {
+      button.addEventListener('click', () => {
+        const on = button.getAttribute('aria-pressed') !== 'true';
+        button.setAttribute('aria-pressed', String(on));
+        const drum = button.dataset.drum as Drum | undefined;
+        if (drum) {
+          settings.drums[drum] = on;
+          engine?.setDrum(drum, on);
+        } else {
+          const synth = button.closest<HTMLElement>('[data-synth]')!.dataset.synth as Synth;
+          settings[synth].on = on;
+          engine?.synths[synth].set('on', on);
+        }
+      });
+    }
+
+    for (const input of root.querySelectorAll<HTMLInputElement>('.knob input')) {
+      const dial = input.parentElement!;
+      const synth = input.closest<HTMLElement>('[data-synth]')!.dataset.synth as Synth;
+      const knob = input.dataset.knob as Knob;
+
+      const turn = (value: number) => {
+        input.value = String(Math.min(100, Math.max(0, value)));
+        dial.style.setProperty('--v', String(input.valueAsNumber / 100));
+        settings[synth][knob] = input.valueAsNumber / 100;
+        engine?.synths[synth].set(knob, input.valueAsNumber / 100);
+      };
+
+      // The keyboard moves the slider inside the knob
+      input.addEventListener('input', () => turn(input.valueAsNumber));
+
+      // The mouse or a finger turns the knob by dragging up or to the right
+      let from: { x: number; y: number; value: number } | undefined;
+      dial.addEventListener('pointerdown', (event) => {
+        dial.setPointerCapture(event.pointerId);
+        from = { x: event.clientX, y: event.clientY, value: input.valueAsNumber };
+        input.focus({ preventScroll: true });
+        event.preventDefault();
+      });
+      dial.addEventListener('pointermove', (event) => {
+        if (from && dial.hasPointerCapture(event.pointerId)) {
+          turn(from.value + (event.clientX - from.x + from.y - event.clientY) * 0.7);
+        }
+      });
+      dial.addEventListener('pointerup', () => (from = undefined));
+      dial.addEventListener('pointercancel', () => (from = undefined));
+      dial.addEventListener('dblclick', () => turn(Number(input.dataset.default)));
+    }
+
+    drawBar();
+  }
+</script>
+
+<style>
+  .machine {
+    --accent: #e8323f;
+    --dim: #6a6a66;
+    --cell: 1.1rem;
+
+    border-top: 6px double;
+    line-height: 1;
+    user-select: none;
+  }
+
+  @supports (color: oklch(from red l c h)) {
+    .machine {
+      /* The colour of the page, as bright as a lamp */
+      --accent: oklch(from var(--menu-color, #4d0a10) 0.64 0.23 h);
+    }
+  }
+
+  .transport {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0 0.8rem;
+    align-items: center;
+  }
+
+  .play {
+    display: grid;
+    grid-row: span 2;
+    align-self: start;
+    place-items: center;
+    width: 3.4rem;
+    height: 3.4rem;
+    border: 3px solid;
+    color: var(--black);
+    background: var(--white);
+    cursor: pointer;
+  }
+
+  .play:hover,
+  .play[aria-pressed='true'] {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .icon {
+    width: 1.3rem;
+    height: 1.3rem;
+    background: currentColor;
+    clip-path: polygon(15% 0, 100% 50%, 15% 100%);
+  }
+
+  [aria-pressed='true'] > .icon {
+    clip-path: none;
+  }
+
+  h2 {
+    margin: 0;
+    font-family: var(--font-heading);
+    font-size: 2.2rem;
+    font-weight: 400;
+    line-height: 0.8;
+    text-transform: uppercase;
+  }
+
+  .title p {
+    margin: 0.3rem 0 0;
+    color: var(--dim);
+    line-height: 1.05;
+  }
+
+  .scope {
+    display: none;
+    width: 9rem;
+    height: 3rem;
+    color: var(--accent);
+    image-rendering: pixelated;
+  }
+
+  .position {
+    grid-column: 2;
+    justify-self: end;
+    font-size: 1.4rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  [data-failed] .title p::after {
+    content: ' Sound did not start in this browser.';
+    color: var(--white);
+  }
+
+  /* Map of the song: drums, bass and lead from top to bottom */
+  .song {
+    position: relative;
+    height: 2rem;
+    margin: 0.8rem 0;
+    border: 3px solid;
+    cursor: pointer;
+    touch-action: none;
+  }
+
+  .song svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    fill: var(--dim);
+    shape-rendering: crispEdges;
+  }
+
+  .played {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 0;
+    border-right: 3px solid var(--white);
+    background: var(--accent);
+    mix-blend-mode: screen;
+  }
+
+  .units {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .unit {
+    min-width: 0;
+    padding: 0.5rem;
+    border: 3px solid;
+  }
+
+  h3 {
+    margin: 0 0 0.5rem;
+    font-family: var(--font-menu);
+    font-size: 1.1rem;
+    font-weight: 400;
+  }
+
+  h3 small {
+    color: var(--dim);
+    font-family: var(--font-text);
+    font-size: 1rem;
+    text-transform: uppercase;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 3.4rem minmax(0, 1fr);
+    gap: 0.4rem;
+    align-items: stretch;
+    margin-top: 0.25rem;
+  }
+
+  .switch {
+    padding: 0.15rem 0;
+    border: 2px solid var(--dim);
+    color: var(--dim);
+    background: none;
+    font: inherit;
+    line-height: 1;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+
+  .switch[aria-pressed='true'] {
+    border-color: var(--white);
+    color: var(--black);
+    background: var(--white);
+  }
+
+  .steps {
+    display: grid;
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+    gap: 2px;
+    min-height: var(--cell);
+  }
+
+  .steps i {
+    position: relative;
+    background: var(--grey);
+  }
+
+  /* Every beat stands out */
+  .steps i:nth-child(4n + 1) {
+    background: #2c2c2c;
+  }
+
+  /* A hit of a drum is as bright as it is loud */
+  .steps:not(.notes) i::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--white);
+    opacity: calc(var(--v) * 0.8 + min(var(--v) * 99, 0.2));
+  }
+
+  .steps i.now {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .row:has([aria-pressed='false']) .steps {
+    opacity: 0.35;
+  }
+
+  .notes {
+    height: 4.5rem;
+  }
+
+  .notes .note::before {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: calc(var(--p) * (100% - 5px));
+    left: 0;
+    height: 5px;
+    background: var(--dim);
+  }
+
+  .notes .accent::before {
+    background: var(--white);
+  }
+
+  /* A slide joins the note to the one before it */
+  .notes .slide::before {
+    left: -2px;
+  }
+
+  .notes .now::before {
+    background: var(--accent);
+  }
+
+  .knobs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.2rem;
+    margin-top: 0.7rem;
+    text-align: center;
+    text-transform: uppercase;
+  }
+
+  .knob {
+    display: grid;
+    gap: 0.3rem;
+    justify-items: center;
+    font-size: 0.9rem;
+  }
+
+  .dial {
+    position: relative;
+    width: 2.4rem;
+    height: 2.4rem;
+    border: 3px solid;
+    border-radius: 50%;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  /* The pointer turns three quarters of a circle */
+  .dial::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: calc(50% - 2px);
+    width: 4px;
+    height: 50%;
+    background: var(--accent);
+    transform: rotate(calc(var(--v) * 270deg - 135deg));
+    transform-origin: 50% 100%;
+  }
+
+  .dial input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .dial:has(:focus-visible),
+  :is(.play, .switch, .song):focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  @container (min-width: 34rem) {
+    .scope {
+      display: block;
+    }
+
+    .position {
+      grid-column: 4;
+    }
+
+    .play {
+      grid-row: auto;
+    }
+
+    .transport {
+      grid-template-columns: auto 1fr auto auto;
+    }
+  }
+
+  @container (min-width: 44rem) {
+    .units {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+</style>

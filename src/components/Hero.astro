@@ -1,6 +1,7 @@
 ---
 import { Image } from 'astro:assets';
 import type { CollectionEntry } from 'astro:content';
+import Machine from './Machine.astro';
 
 interface Props {
   title: string;
@@ -24,6 +25,7 @@ const { title, hero } = Astro.props;
   </div>
   {/* The logo in the menu shows the name */}
   <h1 class="visually-hidden">{title}</h1>
+  {hero.electrostatic && <Machine />}
 </div>
 
 <script>
