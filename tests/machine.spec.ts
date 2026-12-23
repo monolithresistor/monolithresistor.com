@@ -30,6 +30,7 @@ test.describe('Player', () => {
       'Europa',
       'Trust Me I Am Doctor',
       'Bring Here',
+      'Dials',
     ]);
     await expect(machine.getByRole('option', { name: 'Electrostatic' })).toBeFocused();
     await expect.poll(turn).toBe('matrix(0, 1, -1, 0, 0, 0)');
@@ -76,6 +77,9 @@ test.describe('Player', () => {
       '/trustmeiamdoctor/vocal.flac',
       ...['bd', 'sd', 'ch', 'oh'].map((drum) => `/bringhere/${drum}.wav`),
       '/bringhere/guitar.flac',
+      // The two kits of the fifth track, and the loop of its sampler
+      ...['bd', 'sd', 'ch', 'oh', 'mt'].flatMap((drum) => [`/dials/${drum}.wav`, `/dials/tr909/${drum}.wav`]),
+      '/dials/modem.flac',
     ];
     for (const sample of samples) {
       const response = await request.get(sample);
@@ -280,6 +284,42 @@ test.describe('Player', () => {
     await machine.getByRole('button', { name: 'Play Bring Here' }).click();
     await expect(deck.locator('.now').first()).toBeVisible();
     await deck.locator('[data-synth="jp8000"]').getByRole('button', { name: 'Pulse' }).click();
+    await page.waitForTimeout(600);
+    expect(errors).toEqual([]);
+  });
+
+  test('fifth track starts with the TR-808 and has a sampler for a modem', async ({ page }) => {
+    await page.goto('/');
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const machine = page.locator('.machine');
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Dials' }).click();
+    const deck = machine.locator('[data-deck="dials"]');
+    await expect(deck).toBeVisible();
+    await expect(machine.locator('.tempo')).toHaveText('156 BPM');
+    await expect(deck.locator('h3')).toHaveText([
+      /Drums/,
+      /Synth\s+Bass/,
+      /TB-303\s+Lead/,
+      /Supernova\s+Synth/,
+      /Sampler\s+Modem/,
+    ]);
+    // The kit of the recording comes first and is the one that is on
+    const kits = deck.getByRole('group', { name: 'Kit' }).getByRole('button');
+    await expect(kits).toHaveText(['TR-808', 'TR-909']);
+    await expect(kits.first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      deck.locator('[data-synth="synth"]').getByRole('group', { name: 'Sound' }).getByRole('button')
+    ).toHaveText(['Pluck', 'Square', 'Supersaw']);
+    await expect(
+      deck.locator('[data-synth="modem"]').getByRole('group', { name: 'Sound' }).getByRole('button')
+    ).toHaveText(['Modem']);
+
+    await machine.getByRole('button', { name: 'Play Dials' }).click();
+    await expect(deck.locator('.now').first()).toBeVisible();
+    await kits.last().click();
+    await expect(kits.last()).toHaveAttribute('aria-pressed', 'true');
     await page.waitForTimeout(600);
     expect(errors).toEqual([]);
   });

@@ -2,6 +2,7 @@
 // A song is data: src/data/<song>.json holds its machines and their notes, and
 // public/<song> the drum samples. Both were taken from the band's own multitrack recordings.
 import bringhere from '../data/bringhere.json';
+import dials from '../data/dials.json';
 import electrostatic from '../data/electrostatic.json';
 import europa from '../data/europa.json';
 import trustmeiamdoctor from '../data/trustmeiamdoctor.json';
@@ -34,7 +35,7 @@ export const SOUNDS = {
     group: 'Sound',
     options: { drawbar: 'Drawbar', houseorgan: 'House', percorgan: 'Perc' },
   },
-  vox: { label: 'Sound', group: 'Sound', options: { speech: 'Speech' } },
+  vox: { label: 'Sound', group: 'Sound', options: { speech: 'Speech', modem: 'Modem' } },
   arp: {
     label: 'Sound',
     group: 'Sound',
@@ -79,7 +80,7 @@ export const VOICES = {
   lead: ['cutoff', 'resonance', 'env', 'decay', 'delay'],
   sampler: ['bright', 'enhance', 'comp', 'delay'],
   organ: ['bright', 'enhance', 'attack', 'release', 'delay'],
-  // A sampler for speech: its filter is the one of a DJ mixer
+  // A sampler for speech or noise: its filter is the one of a DJ mixer
   vox: ['cutoff', 'resonance', 'comp', 'delay'],
   strings: ['bright', 'enhance', 'attack', 'release', 'duck'],
   // A synthesizer that plays the notes of a chord one after another
@@ -185,7 +186,7 @@ export interface Song {
   tracks: Track[];
 }
 
-export const songs = [electrostatic, europa, trustmeiamdoctor, bringhere] as unknown as Song[];
+export const songs = [electrostatic, europa, trustmeiamdoctor, bringhere, dials] as unknown as Song[];
 
 /** Length of a sixteenth note in seconds */
 export const stepLength = (song: Song) => 60 / song.bpm / 4;
