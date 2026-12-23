@@ -77,6 +77,7 @@ test.describe('Player', () => {
       ...['bd', 'sd', 'ch', 'oh'].map((drum) => `/bringhere/${drum}.wav`),
       '/bringhere/chord.flac',
       '/bringhere/riff.flac',
+      '/bringhere/strum.flac',
     ];
     for (const sample of samples) {
       const response = await request.get(sample);
