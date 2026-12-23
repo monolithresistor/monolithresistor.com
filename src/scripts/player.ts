@@ -27,6 +27,7 @@ export const KNOB_NAMES = {
   attack: 'Atk',
   release: 'Rel',
   chorus: 'Chorus',
+  duck: 'Duck',
 } as const;
 export type Knob = keyof typeof KNOB_NAMES;
 
@@ -36,7 +37,7 @@ export const VOICES = {
   bass: ['cutoff', 'resonance', 'env', 'drive', 'delay'],
   lead: ['cutoff', 'resonance', 'env', 'decay', 'delay'],
   sampler: ['cutoff', 'resonance', 'env', 'drive', 'delay'],
-  strings: ['cutoff', 'resonance', 'attack', 'release', 'chorus'],
+  strings: ['cutoff', 'resonance', 'attack', 'release', 'duck'],
 } as const satisfies Record<string, readonly Knob[]>;
 
 /** What a knob that an instrument does not have is set to */
@@ -49,7 +50,8 @@ const FIXED: Record<Knob, number> = {
   decay: 0.5,
   attack: 0.4,
   release: 0.5,
-  chorus: 0,
+  chorus: 0.7,
+  duck: 0,
 };
 
 interface Base {
@@ -244,7 +246,7 @@ const LEVELS: Partial<Record<Wave, number>> = {
   square: 0.71,
   soft: 0.77,
   pulse: 1.64,
-  choir: 2.14,
+  choir: 1.91,
 };
 
 const frequencyOf = (note: number) => 440 * 2 ** ((note - 69) / 12);
@@ -536,11 +538,15 @@ function createPoly(
     context,
     Array.from({ length: 48 }, (_, index) => 1 / (index + 1) ** 1.35)
   );
-  voices.connect(strip.input);
+  // The sidechain: every kick of the drum machine pushes the sound down, and it swells back up
+  const duck = new GainNode(context);
+  duck.connect(strip.input);
+  const kicks = song.tracks.find((other): other is DrumTrack => other.kind === 'drums');
+  voices.connect(duck);
   const plain = new GainNode(context);
   mix.connect(plain);
   wet.connect(plain);
-  plain.connect(strip.input);
+  plain.connect(duck);
 
   const pulse = waveOf(
     context,
@@ -593,6 +599,13 @@ function createPoly(
       const index = at % STEPS;
       const bar = Math.floor(at / STEPS);
       const pattern = track.patterns[track.order[bar]];
+
+      // The first sound of the drum machine is its kick
+      const kick = kicks && Number(kicks.patterns[kicks.order[bar]][kicks.sounds[0].id][index]);
+      if (kick && values.duck > 0) {
+        duck.gain.setTargetAtTime(1 - values.duck * 0.92, time, 0.004);
+        duck.gain.setTargetAtTime(1, time + 0.03, step * 1.1);
+      }
       if (index === 0) {
         strip.follow(bar, time);
         if (track.sample && pattern.c.some(Boolean)) playLoop(bar, time);

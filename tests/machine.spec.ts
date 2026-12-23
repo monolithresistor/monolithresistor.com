@@ -154,6 +154,8 @@ test.describe('Player', () => {
     // The first and the last bar have different patterns
     expect(await deck.locator('.pattern').allTextContents()).not.toEqual(before);
 
+    // The mouse only reaches what is on the screen
+    await map.scrollIntoViewIfNeeded();
     const box = (await map.boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(position).toHaveText(`${String(Math.floor(song.bars / 2) + 1).padStart(3, '0')}/${last}`);
@@ -228,7 +230,7 @@ test.describe('Player', () => {
     await expect(strings.getByRole('button')).toHaveText(['Analog', 'Pulse', 'Choir']);
     await strings.getByRole('button', { name: 'Choir' }).click();
     await expect(strings.getByRole('button', { name: 'Choir' })).toHaveAttribute('aria-pressed', 'true');
-    for (const knob of ['Cutoff', 'Reso', 'Atk', 'Rel', 'Chorus']) {
+    for (const knob of ['Cutoff', 'Reso', 'Atk', 'Rel', 'Duck']) {
       await expect(deck.locator('[data-synth="strings"]').getByRole('slider', { name: knob })).toHaveCount(1);
     }
     for (const knob of ['Cutoff', 'Reso', 'Env', 'Drive', 'Delay']) {
