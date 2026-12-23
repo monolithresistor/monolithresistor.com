@@ -3,7 +3,7 @@ title: Contact
 description: Get in touch with Monolith Resistor
 menu:
   label: Contact
-  order: 3
+  order: 4
 contactForm: true
 ---
 
