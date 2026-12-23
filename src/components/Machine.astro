@@ -29,92 +29,104 @@ const rows = [
 ---
 
 <section class="machine wrapper" aria-labelledby="machine-title" data-bars={song.bars}>
-  <div class="transport">
-    <button class="play" type="button" aria-pressed="false">
-      <span class="icon" aria-hidden="true"></span>
-      <span class="visually-hidden">Play Electrostatic</span>
-    </button>
-    <div class="title">
-      <h2 id="machine-title">Electrostatic</h2>
-      <p>Our track, played live in your browser. Mute the drums and turn the knobs.</p>
+  <div class="box">
+    <div class="transport">
+      <button class="play" type="button" aria-pressed="false">
+        <span class="icon" aria-hidden="true"></span>
+        <span class="visually-hidden">Play Electrostatic</span>
+      </button>
+      <div class="title">
+        <h2 id="machine-title" class="visually-hidden">
+          Electrostatic
+        </h2>
+        {/* More tracks will come here */}
+        <label class="track">
+          <span class="visually-hidden">Track</span>
+          <select>
+            <option selected>Electrostatic</option>
+          </select>
+        </label>
+        <p>Our track, played live in your browser. Mute the drums and turn the knobs.</p>
+      </div>
+      <canvas class="scope" width="96" height="32" aria-hidden="true"></canvas>
+      <output class="position" aria-label="Bar">
+        001/{String(song.bars).padStart(3, '0')}
+      </output>
     </div>
-    <canvas class="scope" width="96" height="32" aria-hidden="true"></canvas>
-    <output class="position" aria-label="Bar">
-      001/{String(song.bars).padStart(3, '0')}
-    </output>
-  </div>
 
-  <div
-    class="song"
-    role="slider"
-    tabindex="0"
-    aria-label="Position in the song"
-    aria-valuemin="1"
-    aria-valuemax={song.bars}
-    aria-valuenow="1"
-    aria-valuetext={`Bar 1 of ${song.bars}`}
-  >
-    <svg viewBox={`0 0 ${song.bars} 3`} preserveAspectRatio="none" aria-hidden="true">
-      {rows.flatMap((active, row) =>
-        bars.filter(active).map((bar) => <rect x={bar} y={row} width="1" height="1" />)
-      )}
-    </svg>
-    <div class="played"></div>
-  </div>
+    <div
+      class="song"
+      role="slider"
+      tabindex="0"
+      aria-label="Position in the song"
+      aria-valuemin="1"
+      aria-valuemax={song.bars}
+      aria-valuenow="1"
+      aria-valuetext={`Bar 1 of ${song.bars}`}
+    >
+      <svg viewBox={`0 0 ${song.bars} 3`} preserveAspectRatio="none" aria-hidden="true">
+        {rows.flatMap((active, row) =>
+          bars.filter(active).map((bar) => <rect x={bar} y={row} width="1" height="1" />)
+        )}
+      </svg>
+      <div class="played"></div>
+    </div>
 
-  <div class="units">
-    <div class="unit">
-      <h3>
-        TR-909 <small>Drums</small>
-      </h3>
-      {DRUMS.map((drum) => (
-        <div class="row">
-          <button class="switch" type="button" aria-pressed="true" data-drum={drum}>
-            {drumNames[drum]}
-          </button>
-          <div class="steps" data-row={drum} aria-hidden="true">
-            {steps.map((step) => (
-              <i style={`--v:${Number(drumPattern(0)[drum][step]) / 9 || 0}`} />
+    <div class="units">
+      <div class="unit">
+        <h3>
+          TR-909 <small>Drums</small>
+        </h3>
+        {DRUMS.map((drum) => (
+          <div class="row">
+            <button class="switch" type="button" aria-pressed="true" data-drum={drum}>
+              {drumNames[drum]}
+            </button>
+            <div class="steps" data-row={drum} aria-hidden="true">
+              {steps.map((step) => (
+                <i style={`--v:${Number(drumPattern(0)[drum][step]) / 9 || 0}`} />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {SYNTHS.map((synth) => (
+        <div class="unit" data-synth={synth}>
+          <h3>
+            TB-303 <small>{synthNames[synth]}</small>
+          </h3>
+          <div class="row">
+            <button class="switch" type="button" aria-pressed="true" data-power>
+              {synthNames[synth]}
+            </button>
+            <div class="steps notes" data-row={synth} aria-hidden="true">
+              {steps.map(() => (
+                <i />
+              ))}
+            </div>
+          </div>
+          <div class="knobs">
+            {KNOBS.map((knob) => (
+              <label class="knob">
+                <span class="dial" style={`--v:${settings[synth][knob]}`}>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    value={settings[synth][knob] * 100}
+                    data-knob={knob}
+                    data-default={settings[synth][knob] * 100}
+                  />
+                </span>
+                <span>{knobNames[knob]}</span>
+              </label>
             ))}
           </div>
         </div>
       ))}
     </div>
-
-    {SYNTHS.map((synth) => (
-      <div class="unit" data-synth={synth}>
-        <h3>
-          TB-303 <small>{synthNames[synth]}</small>
-        </h3>
-        <div class="row">
-          <button class="switch" type="button" aria-pressed="true" data-power>
-            {synthNames[synth]}
-          </button>
-          <div class="steps notes" data-row={synth} aria-hidden="true">
-            {steps.map(() => (
-              <i />
-            ))}
-          </div>
-        </div>
-        <div class="knobs">
-          {KNOBS.map((knob) => (
-            <label class="knob">
-              <span class="dial" style={`--v:${settings[synth][knob]}`}>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={settings[synth][knob] * 100}
-                  data-knob={knob}
-                  data-default={settings[synth][knob] * 100}
-                />
-              </span>
-              <span>{knobNames[knob]}</span>
-            </label>
-          ))}
-        </div>
-      </div>
-    ))}
+    <p class="version">MONOLITH PLAYER V1.0</p>
   </div>
 </section>
 
@@ -381,9 +393,31 @@ const rows = [
     --dim: #6a6a66;
     --cell: 1.1rem;
 
-    border-top: 6px double;
+    --green: #00ff41;
+
     line-height: 1;
     user-select: none;
+  }
+
+  .box {
+    position: relative;
+    padding: 0.5rem 0.5rem 1rem;
+    border: 3px solid var(--green);
+  }
+
+  /* The name of the player sits on the bottom line of the box */
+  .version {
+    position: absolute;
+    right: 0.8rem;
+    bottom: 0;
+    margin: 0;
+    padding: 0 0.4rem;
+    color: var(--green);
+    background: var(--black);
+    font-family: var(--font-text);
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    transform: translateY(50%);
   }
 
   @supports (color: oklch(from red l c h)) {
@@ -430,13 +464,48 @@ const rows = [
     clip-path: none;
   }
 
-  h2 {
-    margin: 0;
+  .title {
+    min-width: 0;
+  }
+
+  /* The name of the track is a menu and looks like a heading */
+  .track {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+  }
+
+  select {
+    max-width: 100%;
+    padding: 0 1.6rem 0.2rem 0.3rem;
+    border: 3px solid;
+    border-radius: 0;
+    color: inherit;
+    background: var(--black);
     font-family: var(--font-heading);
-    font-size: 2.2rem;
-    font-weight: 400;
-    line-height: 0.8;
+    /* Fits the narrowest phones */
+    font-size: min(2.2rem, 7.2cqi);
+    line-height: 0.9;
     text-transform: uppercase;
+    appearance: none;
+    cursor: pointer;
+  }
+
+  select:hover {
+    border-color: var(--accent);
+  }
+
+  /* The arrow of the menu */
+  .track::after {
+    content: '';
+    position: absolute;
+    top: calc(50% - 0.2rem);
+    right: 0.5rem;
+    width: 0.8rem;
+    height: 0.5rem;
+    background: currentColor;
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+    pointer-events: none;
   }
 
   .title p {
@@ -615,6 +684,7 @@ const rows = [
 
   .knob {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.3rem;
     justify-items: center;
     font-size: 0.9rem;
@@ -622,8 +692,9 @@ const rows = [
 
   .dial {
     position: relative;
-    width: 2.4rem;
-    height: 2.4rem;
+    /* Smaller on the narrowest phones */
+    width: min(2.4rem, 100%);
+    aspect-ratio: 1;
     border: 3px solid;
     border-radius: 50%;
     cursor: grab;
@@ -654,12 +725,16 @@ const rows = [
   }
 
   .dial:has(:focus-visible),
-  :is(.play, .switch, .song):focus-visible {
+  :is(.play, .switch, .song, select):focus-visible {
     outline: 3px solid var(--accent);
     outline-offset: 3px;
   }
 
   @container (min-width: 34rem) {
+    .box {
+      padding: 0.8rem 0.8rem 1.2rem;
+    }
+
     .scope {
       display: block;
     }

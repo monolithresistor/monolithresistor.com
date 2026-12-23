@@ -13,8 +13,14 @@ test.describe('Electrostatic machine', () => {
 
   test('has a drum machine and two synthesizers', async ({ page }) => {
     const machine = page.locator('.machine');
-    await expect(machine.getByRole('heading', { name: 'Electrostatic' })).toBeVisible();
+    await expect(machine.getByRole('heading', { name: 'Electrostatic' })).toHaveCount(1);
+    // The menu of tracks has only one so far
+    const track = machine.getByRole('combobox', { name: 'Track' });
+    await expect(track).toBeVisible();
+    await expect(track.locator('option')).toHaveText(['Electrostatic']);
     await expect(machine.locator('.unit')).toHaveCount(3);
+    await expect(machine.getByText('MONOLITH PLAYER V1.0')).toBeVisible();
+    await expect(machine.locator('.box')).toHaveCSS('border-color', 'rgb(0, 255, 65)');
     await expect(machine.locator('.switch[data-drum]')).toHaveCount(DRUMS.length);
     for (const synth of ['bass', 'lead']) {
       const unit = machine.locator(`[data-synth="${synth}"]`);
