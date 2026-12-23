@@ -87,16 +87,11 @@ const src = isVideo ? `https://www.youtube.com/embed/${player.youtube}` : soundc
     padding: 0 var(--padding) 0 var(--padding-left);
   }
 
-  /* 16:9, but never taller than the window. Colours return when the video is used. */
+  /* 16:9, but never taller than the window. */
   .video iframe {
     aspect-ratio: 16 / 9;
     max-height: 100vh;
     background-color: #111;
-    filter: grayscale(1) contrast(1.1);
-  }
-
-  .video iframe:is(:hover, :focus) {
-    filter: none;
   }
 
   /* SoundCloud's player is always white, so show its negative */
