@@ -2,11 +2,12 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 const song = JSON.parse(readFileSync('src/data/electrostatic.json', 'utf8')) as { bars: number; bpm: number };
+const europa = JSON.parse(readFileSync('src/data/europa.json', 'utf8')) as { bars: number; bpm: number };
 const DRUMS = ['bd', 'sd', 'rs', 'ch', 'cp'];
 
 const last = String(song.bars).padStart(3, '0');
 
-test.describe('Electrostatic machine', () => {
+test.describe('Player', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
   });
@@ -14,7 +15,6 @@ test.describe('Electrostatic machine', () => {
   test('has a drum machine and two synthesizers', async ({ page }) => {
     const machine = page.locator('.machine');
     await expect(machine.getByRole('heading', { name: 'Electrostatic' })).toHaveCount(1);
-    // The menu of tracks has only one so far
     const track = machine.getByRole('combobox', { name: 'Track' });
     await expect(track).toHaveText('TrackElectrostatic');
     await expect(track).toHaveAttribute('aria-expanded', 'false');
@@ -25,8 +25,8 @@ test.describe('Electrostatic machine', () => {
     expect(await turn()).toBe('none');
     await track.click();
     await expect(track).toHaveAttribute('aria-expanded', 'true');
-    await expect(machine.getByRole('option')).toHaveText(['Electrostatic']);
-    await expect(machine.getByRole('option')).toBeFocused();
+    await expect(machine.getByRole('option')).toHaveText(['Electrostatic', 'Europa']);
+    await expect(machine.getByRole('option', { name: 'Electrostatic' })).toBeFocused();
     await expect.poll(turn).toBe('matrix(0, 1, -1, 0, 0, 0)');
 
     await page.keyboard.press('Enter');
@@ -36,19 +36,19 @@ test.describe('Electrostatic machine', () => {
     await expect(machine.getByRole('listbox')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(machine.getByRole('listbox')).toBeHidden();
-    await expect(machine.locator('.unit')).toHaveCount(3);
+    // Only the machines of the chosen track are shown
+    const deck = machine.locator('[data-deck="electrostatic"]');
+    await expect(deck).toBeVisible();
+    await expect(machine.locator('[data-deck="europa"]')).toBeHidden();
+    await expect(deck.locator('.unit')).toHaveCount(3);
     await expect(machine.getByText('MONOLITH PLAYER V1.0')).toBeVisible();
     await expect(machine.getByText(`${song.bpm} BPM`)).toBeVisible();
     // Drums, bass and lead show which of their patterns they play
-    await expect(machine.locator('.pattern')).toHaveText([
-      /^PTN \d+\/\d+$/,
-      /^PTN \d+\/\d+$/,
-      /^PTN \d+\/\d+$/,
-    ]);
+    await expect(deck.locator('.pattern')).toHaveText([/^PTN \d+\/\d+$/, /^PTN \d+\/\d+$/, /^PTN \d+\/\d+$/]);
     await expect(machine.locator('.box')).toHaveCSS('border-color', 'rgb(0, 255, 65)');
-    await expect(machine.locator('.switch[data-drum]')).toHaveCount(DRUMS.length);
+    await expect(deck.locator('.switch[data-drum]')).toHaveCount(DRUMS.length);
     for (const synth of ['bass', 'lead']) {
-      const unit = machine.locator(`[data-synth="${synth}"]`);
+      const unit = deck.locator(`[data-synth="${synth}"]`);
       await expect(unit.locator('.switch')).toHaveAttribute('aria-pressed', 'true');
       for (const knob of ['Cutoff', 'Reso', 'Env', 'Drive', 'Delay']) {
         await expect(unit.getByRole('slider', { name: knob })).toHaveCount(1);
@@ -57,10 +57,16 @@ test.describe('Electrostatic machine', () => {
   });
 
   test('drum samples load', async ({ request }) => {
-    for (const drum of DRUMS) {
-      const response = await request.get(`/electrostatic/${drum}.wav`);
-      expect(response.status(), drum).toBe(200);
-      expect(response.headers()['content-type'], drum).toMatch(/^audio\//);
+    const samples = [
+      ...DRUMS.map((drum) => `/electrostatic/${drum}.wav`),
+      ...['bd', 'sd', 'ch', 'sh', 'rs'].map((drum) => `/europa/${drum}.wav`),
+      // The loop of the sampler
+      '/europa/piano.flac',
+    ];
+    for (const sample of samples) {
+      const response = await request.get(sample);
+      expect(response.status(), sample).toBe(200);
+      expect(response.headers()['content-type'], sample).toMatch(/^audio\//);
     }
   });
 
@@ -100,7 +106,9 @@ test.describe('Electrostatic machine', () => {
       ['bass', 'Square', 'Saw'],
       ['lead', 'Saw', 'Square'],
     ]) {
-      const waves = page.locator(`[data-synth="${synth}"]`).getByRole('group', { name: 'Waveform' });
+      const waves = page
+        .locator(`[data-deck="electrostatic"] [data-synth="${synth}"]`)
+        .getByRole('group', { name: 'Waveform' });
       await expect(waves.getByRole('button', { name: first })).toHaveAttribute('aria-pressed', 'true');
       await expect(waves.getByRole('button', { name: second })).toHaveAttribute('aria-pressed', 'false');
       await waves.getByRole('button', { name: second }).click();
@@ -110,7 +118,9 @@ test.describe('Electrostatic machine', () => {
   });
 
   test('knobs turn with the keyboard and the mouse', async ({ page }) => {
-    const knob = page.locator('[data-synth="lead"]').getByRole('slider', { name: 'Cutoff' });
+    const knob = page
+      .locator('[data-deck="electrostatic"] [data-synth="lead"]')
+      .getByRole('slider', { name: 'Cutoff' });
     await expect(knob).toHaveValue('50');
 
     await knob.focus();
@@ -127,24 +137,133 @@ test.describe('Electrostatic machine', () => {
 
   test('map of the song jumps to a bar', async ({ page }) => {
     const machine = page.locator('.machine');
+    const deck = machine.locator('[data-deck="electrostatic"]');
     // The map is a grid of bars and shows the number of the pattern of each machine from the first bar on
-    await expect(machine.locator('.song line').first()).toBeAttached();
-    await expect(machine.locator('.song text[x="0%"]')).toHaveText(['1', '1', '1']);
+    await expect(deck.locator('.song line').first()).toBeAttached();
+    await expect(deck.locator('.song text[x="0%"]')).toHaveText(['1', '1', '1']);
     const map = machine.getByRole('slider', { name: 'Position in the song' });
     const position = machine.locator('output');
 
     await map.focus();
     await page.keyboard.press('End');
     await expect(position).toHaveText(`${last}/${last}`);
-    const before = await machine.locator('.pattern').allTextContents();
+    const before = await deck.locator('.pattern').allTextContents();
     await expect(map).toHaveAttribute('aria-valuenow', String(song.bars));
     await page.keyboard.press('Home');
     await expect(position).toHaveText(`001/${last}`);
     // The first and the last bar have different patterns
-    expect(await machine.locator('.pattern').allTextContents()).not.toEqual(before);
+    expect(await deck.locator('.pattern').allTextContents()).not.toEqual(before);
 
+    // The mouse only reaches what is on the screen, and a preview of Netlify has its toolbar at the bottom of it
+    await map.evaluate((element) => element.scrollIntoView({ block: 'center' }));
     const box = (await map.boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect(position).toHaveText(`${String(Math.floor(song.bars / 2) + 1).padStart(3, '0')}/${last}`);
+  });
+
+  test('master bus has a compressor and a tape for every track', async ({ page }) => {
+    await page.goto('/');
+    const master = page.locator('.machine').getByRole('group', { name: 'Master' });
+    await expect(master.getByRole('button')).toHaveText(['Comp', 'Tape']);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+
+    // Switched on before the music and off while it plays
+    await master.getByRole('button', { name: 'Tape' }).click();
+    await expect(master.getByRole('button', { name: 'Tape' })).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('.machine .play').click();
+    await expect(page.locator('.machine .play')).toHaveAttribute('aria-pressed', 'true');
+    await master.getByRole('button', { name: 'Comp' }).click();
+    await master.getByRole('button', { name: 'Tape' }).click();
+    await expect(master.getByRole('button', { name: 'Comp' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(master.getByRole('button', { name: 'Tape' })).toHaveAttribute('aria-pressed', 'false');
+
+    // The switches stay as they are when the track changes
+    await page.locator('.machine .chosen').click();
+    await page.locator('.machine [role="option"][data-song="europa"]').click();
+    await expect(master.getByRole('button', { name: 'Comp' })).toHaveAttribute('aria-pressed', 'true');
+    expect(errors).toEqual([]);
+  });
+
+  test('menu changes the track and its machines', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const machine = page.locator('.machine');
+    const deck = machine.locator('[data-deck="europa"]');
+    const total = String(europa.bars).padStart(3, '0');
+
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Europa' }).click();
+    await expect(machine.getByRole('combobox', { name: 'Track' })).toHaveText('TrackEuropa');
+    await expect(machine.getByRole('heading', { name: 'Europa' })).toHaveCount(1);
+    await expect(machine).toHaveAttribute('data-song', 'europa');
+    await expect(machine.locator('[data-deck="electrostatic"]')).toBeHidden();
+    await expect(machine.getByText(`${europa.bpm} BPM`)).toBeVisible();
+    await expect(machine.locator('output')).toHaveText(`001/${total}`);
+
+    // Drums, bass, two leads, piano and strings
+    await expect(deck.locator('h3')).toHaveText([
+      /TR-909\s+Drums/,
+      /Synth\s+Bass/,
+      /TB-303\s+Lead/,
+      /Supernova\s+Lead/,
+      /Sampler\s+Piano/,
+      /Alpha Juno\s+Strings/,
+    ]);
+    await expect(deck.locator('.song text[x="0%"]')).toHaveCount(6);
+    // The TB-303 has the choice of a waveform and the synthesizers of a sound, and every instrument has its own knobs
+    await expect(deck.getByRole('group', { name: 'Waveform' })).toHaveCount(1);
+    const sounds = deck.locator('[data-synth="bass"]').getByRole('group', { name: 'Sound' });
+    await expect(sounds.getByRole('button')).toHaveText(['Perc', 'FM', 'Saw']);
+    await expect(sounds.getByRole('button', { name: 'Perc' })).toHaveAttribute('aria-pressed', 'true');
+    await sounds.getByRole('button', { name: 'FM' }).click();
+    await expect(sounds.getByRole('button', { name: 'FM' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(sounds.getByRole('button', { name: 'Perc' })).toHaveAttribute('aria-pressed', 'false');
+    await expect(
+      deck.locator('[data-synth="synth"]').getByRole('group', { name: 'Sound' }).getByRole('button')
+    ).toHaveText(['Pluck', 'Square', 'Supersaw']);
+    // The sampler has one sound so far
+    await expect(
+      deck.locator('[data-synth="piano"]').getByRole('group', { name: 'Sound' }).getByRole('button')
+    ).toHaveText(['House']);
+    const strings = deck.locator('[data-synth="strings"]').getByRole('group', { name: 'Sound' });
+    await expect(strings.getByRole('button')).toHaveText(['Analog', 'Pulse', 'Choir']);
+    await strings.getByRole('button', { name: 'Choir' }).click();
+    await expect(strings.getByRole('button', { name: 'Choir' })).toHaveAttribute('aria-pressed', 'true');
+    for (const knob of ['Bright', 'Enh', 'Atk', 'Rel', 'Duck']) {
+      await expect(deck.locator('[data-synth="strings"]').getByRole('slider', { name: knob })).toHaveCount(1);
+    }
+    // The bass has a sub in place of the drive
+    for (const knob of ['Cutoff', 'Reso', 'Env', 'Sub', 'Delay']) {
+      await expect(deck.locator('[data-synth="bass"]').getByRole('slider', { name: knob })).toHaveCount(1);
+    }
+    for (const knob of ['Bright', 'Enh', 'Comp', 'Delay']) {
+      await expect(deck.locator('[data-synth="piano"]').getByRole('slider', { name: knob })).toHaveCount(1);
+    }
+
+    // The strings play a chord in the second bar: one line for each note
+    await deck.getByRole('slider', { name: 'Position in the song' }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(machine.locator('output')).toHaveText(`002/${total}`);
+    await expect(deck.locator('[data-row="strings"] i').first().locator('b')).toHaveCount(4);
+
+    // It plays, and the track can be changed while it does
+    const play = machine.getByRole('button', { name: 'Play Europa' });
+    await play.click();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    // A light runs on the four drums and the five instruments
+    await expect(deck.locator('.now')).toHaveCount(10);
+    await expect(machine.locator('output')).toHaveText(`003/${total}`, { timeout: 8000 });
+
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Electrostatic' }).click();
+    await expect(deck).toBeHidden();
+    await expect(machine.locator('output')).toHaveText(`001/${last}`);
+    await expect(machine).toHaveAttribute('data-playing', '');
+    await expect(machine.locator('[data-deck="electrostatic"] .now')).toHaveCount(7);
+
+    await machine.getByRole('button', { name: 'Play Electrostatic' }).click();
+    await expect(machine).not.toHaveAttribute('data-playing');
+    expect(errors).toEqual([]);
   });
 });

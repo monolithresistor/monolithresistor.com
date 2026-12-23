@@ -1,0 +1,891 @@
+// The band's tracks as drum machines and synthesizers that play in the browser.
+// A song is data: src/data/<song>.json holds its machines and their notes, and
+// public/<song> the drum samples. Both were taken from the band's own multitrack recordings.
+import electrostatic from '../data/electrostatic.json';
+import europa from '../data/europa.json';
+
+export const STEPS = 16;
+/** The sounds that an instrument can be switched between, and the name of the switch */
+export const SOUNDS = {
+  tb303: { label: 'Wave', group: 'Waveform', options: { sawtooth: 'Saw', square: 'Square' } },
+  bass: { label: 'Sound', group: 'Sound', options: { perc: 'Perc', fm: 'FM', saw: 'Saw' } },
+  lead: {
+    label: 'Sound',
+    group: 'Sound',
+    options: { pluck: 'Pluck', square: 'Square', supersaw: 'Supersaw' },
+  },
+  strings: { label: 'Sound', group: 'Sound', options: { analog: 'Analog', pulse: 'Pulse', choir: 'Choir' } },
+  sampler: { label: 'Sound', group: 'Sound', options: { house: 'House' } },
+} as const;
+type Options<Voice extends keyof typeof SOUNDS> = keyof (typeof SOUNDS)[Voice]['options'];
+export type Wave =
+  Options<'tb303'> | Options<'bass'> | Options<'lead'> | Options<'strings'> | Options<'sampler'>;
+
+export const KNOB_NAMES = {
+  cutoff: 'Cutoff',
+  resonance: 'Reso',
+  env: 'Env',
+  drive: 'Drive',
+  delay: 'Delay',
+  decay: 'Decay',
+  attack: 'Atk',
+  release: 'Rel',
+  chorus: 'Chorus',
+  duck: 'Duck',
+  bright: 'Bright',
+  enhance: 'Enh',
+  comp: 'Comp',
+  sub: 'Sub',
+} as const;
+export type Knob = keyof typeof KNOB_NAMES;
+
+/** Knobs of each kind of instrument, in the order of its panel */
+export const VOICES = {
+  tb303: ['cutoff', 'resonance', 'env', 'drive', 'delay'],
+  bass: ['cutoff', 'resonance', 'env', 'sub', 'delay'],
+  lead: ['cutoff', 'resonance', 'env', 'decay', 'delay'],
+  sampler: ['bright', 'enhance', 'comp', 'delay'],
+  strings: ['bright', 'enhance', 'attack', 'release', 'duck'],
+} as const satisfies Record<string, readonly Knob[]>;
+
+/** What a knob that an instrument does not have is set to */
+const FIXED: Record<Knob, number> = {
+  cutoff: 0.5,
+  resonance: 0.15,
+  env: 0,
+  drive: 0.12,
+  delay: 0,
+  decay: 0.5,
+  attack: 0.4,
+  release: 0.5,
+  chorus: 0.7,
+  duck: 0,
+  sub: 0,
+  bright: 0.5,
+  enhance: 0,
+  comp: 0,
+};
+
+interface Base {
+  id: string;
+  /** Name of the machine and what it plays, as "TB-303" and "Bass" */
+  title: string;
+  name: string;
+  /** Pattern of each bar */
+  order: number[];
+}
+
+export interface DrumTrack extends Base {
+  kind: 'drums';
+  sounds: { id: string; label: string }[];
+  /** Loudness of each sound on each step, as a string of 0 to 9 */
+  patterns: Record<string, string>[];
+}
+
+interface Instrument extends Base {
+  /** Cutoff of the filter when the knob is in the middle, and loudness */
+  cutoff: number;
+  gain: number;
+  /** Where the knobs are at first, between 0 and 1 */
+  knobs: Partial<Record<Knob, number>>;
+  /** How far the filter is opened in each bar of the recording, in cents */
+  cut: number[];
+  /** Loudness of each bar of the recording, 1 when left out */
+  level?: number[];
+  /** The sound in the recording, of an instrument that has a switch for its sound */
+  wave?: Wave;
+  /** How many cents the cutoff knob moves the filter from end to end, 4800 when left out */
+  sweep?: number;
+}
+
+export interface MonoTrack extends Instrument {
+  kind: 'mono';
+  voice: 'tb303' | 'bass' | 'lead';
+  /** MIDI note of each step with 0 for a rest, and accents and slides as strings of 0 and 1 */
+  patterns: { n: number[]; a: string; s: string }[];
+}
+
+export interface PolyTrack extends Instrument {
+  kind: 'poly';
+  voice: 'sampler' | 'strings';
+  /**
+   * A loop of this many bars that the sampler plays from public/<song>/<file>.flac. Its first
+   * bar is bar `from` of the song. The chords are then only shown, and open the filter.
+   */
+  sample?: { file: string; bars: number; from: number };
+  /** MIDI notes of the chords */
+  chords: number[][];
+  /**
+   * Number of the chord struck on each step with 0 for none, its length in steps, and how
+   * hard it is struck as a string of 0 to 9
+   */
+  patterns: { c: number[]; l: number[]; v?: string }[];
+}
+
+export type Track = DrumTrack | MonoTrack | PolyTrack;
+
+export interface Song {
+  id: string;
+  title: string;
+  bpm: number;
+  bars: number;
+  tracks: Track[];
+}
+
+export const songs = [electrostatic, europa] as unknown as Song[];
+
+/** Length of a sixteenth note in seconds */
+export const stepLength = (song: Song) => 60 / song.bpm / 4;
+
+export interface TrackSettings {
+  on: boolean;
+  wave?: Wave;
+  knobs: Partial<Record<Knob, number>>;
+  /** Drum sounds that are not muted */
+  sounds: Record<string, boolean>;
+}
+
+export type Settings = Record<string, TrackSettings>;
+
+export const defaults = (song: Song): Settings =>
+  Object.fromEntries(
+    song.tracks.map((track) => [
+      track.id,
+      {
+        on: true,
+        wave: track.kind === 'drums' ? undefined : track.wave,
+        knobs: track.kind === 'drums' ? {} : { ...track.knobs },
+        sounds: track.kind === 'drums' ? Object.fromEntries(track.sounds.map(({ id }) => [id, true])) : {},
+      },
+    ])
+  );
+
+/** Number of the pattern that a machine plays in a bar, and how many patterns it has */
+export function patternName(track: Track, bar: number) {
+  const digits = String(track.patterns.length).length;
+  return `PTN ${String(track.order[bar] + 1).padStart(digits, '0')}/${track.patterns.length}`;
+}
+
+/** Whether a machine plays anything in a bar */
+export function plays(track: Track, bar: number) {
+  if (track.kind === 'drums')
+    return Object.values(track.patterns[track.order[bar]]).some((row) => /[1-9]/.test(row));
+  if (track.kind === 'mono') return track.patterns[track.order[bar]].n.some(Boolean);
+  return track.patterns[track.order[bar]].c.some(Boolean);
+}
+
+export interface Cell {
+  notes: number[];
+  /** The notes start on this step, and are not held from the step before */
+  struck: boolean;
+  accent: boolean;
+}
+
+/** What an instrument sounds on each step of a bar, for the piano roll */
+export function cells(track: MonoTrack | PolyTrack, bar: number): Cell[] {
+  if (track.kind === 'mono') {
+    const { n, a, s } = track.patterns[track.order[bar]];
+    return n.map((note, step) => ({
+      notes: note ? [note] : [],
+      struck: s[step] !== '1',
+      accent: a[step] === '1',
+    }));
+  }
+  const { c, l } = track.patterns[track.order[bar]];
+  const row: Cell[] = Array.from({ length: STEPS }, () => ({ notes: [], struck: false, accent: false }));
+  c.forEach((chord, step) => {
+    if (!chord) return;
+    for (let held = step; held < Math.min(STEPS, step + l[step]); held += 1) {
+      row[held] = { notes: track.chords[chord - 1], struck: held === step, accent: held === step };
+    }
+  });
+  return row;
+}
+
+/** Lowest note of an instrument and how many semitones above it the highest one is */
+export function range(track: MonoTrack | PolyTrack) {
+  const notes =
+    track.kind === 'mono'
+      ? track.patterns.flatMap((pattern) => pattern.n).filter(Boolean)
+      : track.chords.flat();
+  const low = Math.min(...notes);
+  return { low, span: Math.max(1, Math.max(...notes) - low) };
+}
+
+export type Samples = Record<string, AudioBuffer>;
+
+export async function loadSamples(context: BaseAudioContext, song: Song): Promise<Samples> {
+  // The hits of the drum machines, and the loops of the samplers
+  const files = song.tracks.flatMap((track) =>
+    track.kind === 'drums'
+      ? track.sounds.map(({ id }) => [id, `${id}.wav`])
+      : track.kind === 'poly' && track.sample
+        ? [[track.sample.file, `${track.sample.file}.flac`]]
+        : []
+  );
+  const buffers = await Promise.all(
+    files.map(async ([id, file]) => {
+      const response = await fetch(`/${song.id}/${file}`);
+      if (!response.ok) throw new Error(`No sample for ${id}`);
+      return context.decodeAudioData(await response.arrayBuffer());
+    })
+  );
+  return Object.fromEntries(files.map(([id], index) => [id, buffers[index]]));
+}
+
+interface Machine {
+  set(key: Knob | 'on', value: number | boolean): void;
+  setWave?(wave: Wave): void;
+  setSound?(sound: string, on: boolean): void;
+  /** Plays one sixteenth note of the song at the given time of the context */
+  schedule(step: number, time: number): void;
+  stop(time: number): void;
+}
+
+/** Waveform of the oscillators of each sound that is a plain waveform */
+const SHAPES: Partial<Record<Wave, OscillatorType>> = {
+  sawtooth: 'sawtooth',
+  square: 'square',
+  fm: 'sine',
+  saw: 'sawtooth',
+  pluck: 'sawtooth',
+  supersaw: 'sawtooth',
+};
+/** Loudness of the sounds of the bass, the lead and the strings, measured to be as loud as each other */
+const LEVELS: Partial<Record<Wave, number>> = {
+  fm: 0.91,
+  saw: 1.07,
+  square: 0.71,
+  supersaw: 0.45,
+  pulse: 1.64,
+  choir: 1.91,
+};
+
+/** Loudness of the sub of the bass when its knob is fully open */
+const SUB = 1.6;
+
+const frequencyOf = (note: number) => 440 * 2 ** ((note - 69) / 12);
+const softClip = new Float32Array(1025).map((_, index) => Math.tanh((index / 512 - 1) * 2.5));
+
+/** A waveform made of the given loudness of each harmonic */
+const waveOf = (context: BaseAudioContext, harmonics: number[]) =>
+  context.createPeriodicWave(new Float32Array(harmonics.length + 1), new Float32Array([0, ...harmonics]));
+
+// An organ-like bass: the note itself and a bright harmonic two octaves and a fifth above it
+const BASS_WAVE = [1, 0.04, 0.02, 0.01, 0, 0.5, 0, 0.03, 0, 0, 0, 0.06];
+
+/**
+ * What every instrument has after its oscillators: a filter, an amplifier, drive, a delay,
+ * and the knobs for them. The notes go to `input`.
+ */
+function createStrip(
+  context: BaseAudioContext,
+  output: AudioNode,
+  track: MonoTrack | PolyTrack,
+  settings: TrackSettings,
+  step: number
+) {
+  // Two filters in a row make the steep filter of the original machines
+  const filters = [0, 1].map(
+    () => new BiquadFilterNode(context, { type: 'lowpass', frequency: track.cutoff, Q: 0 })
+  );
+  const amplifier = new GainNode(context);
+  const drive = new GainNode(context);
+  const shaper = new WaveShaperNode(context, { curve: softClip, oversample: '2x' });
+  const volume = new GainNode(context);
+  const fader = new GainNode(context);
+  const power = new GainNode(context);
+  const send = new GainNode(context);
+  const delay = new DelayNode(context, { delayTime: step * 3, maxDelayTime: 1 });
+  const feedback = new GainNode(context, { gain: 0.42 });
+  const damping = new BiquadFilterNode(context, { type: 'lowpass', frequency: 2600 });
+
+  filters[0].connect(filters[1]).connect(amplifier).connect(drive);
+  drive.connect(shaper).connect(volume).connect(fader).connect(power).connect(output);
+  power.connect(send).connect(delay).connect(damping).connect(output);
+  damping.connect(feedback).connect(delay);
+
+  // The cutoff is the sum of the knob, the movement in the recording and the envelope of
+  // each note. They are in cents, so that they multiply the frequency.
+  const knob = new ConstantSourceNode(context, { offset: 0 });
+  const automation = new ConstantSourceNode(context, { offset: track.cut[0] });
+  const envelope = new ConstantSourceNode(context, { offset: 0 });
+  const depth = new GainNode(context);
+  envelope.connect(depth);
+  for (const filter of filters) {
+    knob.connect(filter.detune);
+    automation.connect(filter.detune);
+    depth.connect(filter.detune);
+  }
+  const sources: AudioScheduledSourceNode[] = [knob, automation, envelope];
+  for (const source of sources) source.start();
+
+  /** Where the knobs are. The ones that move no part of the strip are read when a note starts. */
+  const values = { ...FIXED, ...settings.knobs };
+
+  /** Cents that a sound adds to the cutoff */
+  let bias = 0;
+
+  function targets(key: Knob | 'on', amount: number): [AudioParam, number][] {
+    if (key === 'on') return [[power.gain, amount]];
+    if (key === 'cutoff') return [[knob.offset, (amount - 0.5) * (track.sweep ?? 4800) + bias]];
+    if (key === 'env') return [[depth.gain, amount * 5200]];
+    if (key === 'delay') return [[send.gain, amount * 0.8]];
+    // The Q of these filters is the height of the peak in decibels
+    if (key === 'resonance') {
+      return [
+        [filters[0].Q, amount * 5 - 2],
+        [filters[1].Q, amount * 24],
+      ];
+    }
+    if (key === 'drive') {
+      const gain = 0.35 + amount * 5;
+      return [
+        [drive.gain, gain],
+        [volume.gain, (track.gain * 1.5) / Math.tanh(Math.min(3, gain * 1.2))],
+      ];
+    }
+    return [];
+  }
+
+  function set(key: Knob | 'on', value: number | boolean) {
+    if (key !== 'on') values[key] = Number(value);
+    for (const [parameter, target] of targets(key, Number(value))) {
+      parameter.setTargetAtTime(target, context.currentTime, 0.015);
+    }
+  }
+
+  for (const key of Object.keys(FIXED) as Knob[]) {
+    for (const [parameter, target] of targets(key, values[key])) parameter.value = target;
+  }
+  power.gain.value = Number(settings.on);
+
+  /** Follows the filter and the loudness of the recording from the start of a bar on */
+  function follow(bar: number, time: number) {
+    automation.offset.setTargetAtTime(track.cut[bar], time, 0.12);
+    if (track.level) fader.gain.setTargetAtTime(track.level[bar], time, 0.08);
+  }
+
+  /** Moves the filter of a sound that is brighter or darker than the others */
+  function tilt(cents: number) {
+    bias = cents;
+    set('cutoff', values.cutoff);
+  }
+
+  return { input: filters[0], amplifier, envelope, values, sources, set, follow, tilt };
+}
+
+/** A synthesizer that plays one note at a time: the bass machines and the leads */
+function createMono(
+  context: BaseAudioContext,
+  output: AudioNode,
+  song: Song,
+  track: MonoTrack,
+  settings: TrackSettings
+): Machine {
+  const step = stepLength(song);
+  const strip = createStrip(context, output, track, settings, step);
+  const { amplifier, envelope, values } = strip;
+  amplifier.gain.value = 0;
+
+  // The lead is two oscillators a little apart, the others are one
+  const tunings = track.voice === 'lead' ? [-9, 9] : [0];
+  const oscillators = tunings.map((detune) => new OscillatorNode(context, { frequency: 82, detune }));
+  const recorded = track.wave ?? 'sawtooth';
+  let sound = settings.wave ?? recorded;
+  const organ = waveOf(context, BASS_WAVE);
+
+  // The FM sound of the bass: a second oscillator moves the pitch of the first one very fast.
+  // How far it moves it falls after the note is struck, which makes the pluck.
+  const modulator = new OscillatorNode(context, { frequency: 82 });
+  const modulation = new GainNode(context, { gain: 0 });
+  modulator.connect(modulation);
+  for (const oscillator of oscillators) modulation.connect(oscillator.frequency);
+
+  // The sub of the bass: a sine wave octaves below the note, as low as can still be heard.
+  // Under the lowest notes it is at the note itself and makes it heavier.
+  const under = new GainNode(context, { gain: values.sub * SUB });
+  const subs = track.voice === 'bass' ? [new OscillatorNode(context, { frequency: 41 })] : [];
+  const below = (frequency: number) => {
+    let low = frequency;
+    while (low > 62) low /= 2;
+    return low;
+  };
+  for (const oscillator of subs) oscillator.connect(under).connect(strip.input);
+
+  // The supersaw of the lead: five more sawtooth waves spread around the two
+  const wide = new GainNode(context, { gain: 0 });
+  const extras =
+    track.voice === 'lead'
+      ? [-37, -23, 0, 23, 37].map(
+          (detune) => new OscillatorNode(context, { type: 'sawtooth', frequency: 82, detune })
+        )
+      : [];
+  for (const oscillator of extras) oscillator.connect(wide);
+  wide.connect(strip.input);
+
+  function voice(wave: Wave) {
+    sound = wave;
+    wide.gain.setTargetAtTime(
+      wave === 'supersaw' ? (LEVELS.supersaw ?? 1) / 2 : 0,
+      context.currentTime,
+      0.015
+    );
+    for (const oscillator of oscillators) {
+      if (wave === 'perc') oscillator.setPeriodicWave(organ);
+      else oscillator.type = SHAPES[wave] ?? 'sawtooth';
+    }
+  }
+  voice(sound);
+
+  // The sounds are evened out: a square wave is louder than a sawtooth wave, for example
+  const shape = new GainNode(context);
+  const evened = (wave: Wave) =>
+    track.voice === 'tb303'
+      ? wave === recorded
+        ? 1
+        : wave === 'square'
+          ? 0.7
+          : 1.4
+      : (LEVELS[wave] ?? 1) / tunings.length;
+  shape.gain.value = evened(sound);
+  for (const oscillator of oscillators) oscillator.connect(shape);
+  shape.connect(strip.input);
+  for (const oscillator of [...oscillators, modulator, ...subs, ...extras]) oscillator.start();
+
+  const patternAt = (at: number) => track.patterns[track.order[Math.floor(at / STEPS)]];
+
+  return {
+    set(key, value) {
+      strip.set(key, value);
+      if (key === 'sub') under.gain.setTargetAtTime(Number(value) * SUB, context.currentTime, 0.015);
+    },
+
+    setWave(wave) {
+      voice(wave);
+      if (wave !== 'fm') modulation.gain.setTargetAtTime(0, context.currentTime, 0.01);
+      shape.gain.setTargetAtTime(evened(wave), context.currentTime, 0.015);
+    },
+
+    schedule(at, time) {
+      const index = at % STEPS;
+      if (index === 0) strip.follow(Math.floor(at / STEPS), time);
+
+      const pattern = patternAt(at);
+      const note = pattern.n[index];
+      if (!note) return;
+
+      const frequency = frequencyOf(note);
+      const accent = pattern.a[index] === '1';
+      const slide = pattern.s[index] === '1';
+      const next = at + 1 < song.bars * STEPS ? patternAt(at + 1) : undefined;
+      const held = next?.n[(index + 1) % STEPS] && next.s[(index + 1) % STEPS] === '1';
+
+      if (slide) {
+        // The pitch glides and the note is not struck again
+        for (const oscillator of [...oscillators, modulator, ...extras]) {
+          oscillator.frequency.setTargetAtTime(frequency, time, 0.02);
+        }
+        for (const oscillator of subs) oscillator.frequency.setTargetAtTime(below(frequency), time, 0.02);
+      } else {
+        for (const oscillator of [...oscillators, modulator, ...extras])
+          oscillator.frequency.setValueAtTime(frequency, time);
+        for (const oscillator of subs) oscillator.frequency.setValueAtTime(below(frequency), time);
+        if (sound === 'fm') {
+          modulation.gain.setValueAtTime(frequency * (accent ? 4.5 : 3.2), time);
+          modulation.gain.setTargetAtTime(frequency * 0.8, time, 0.09);
+        }
+        if (track.voice === 'lead') {
+          // Struck and then fading, however long the note is held
+          envelope.offset.setValueAtTime(1, time);
+          envelope.offset.setTargetAtTime(0, time, 0.1 + values.decay * 0.5);
+          // The supersaw and the square wave stay louder after the strike than the pluck
+          amplifier.gain.setTargetAtTime(1, time, 0.003);
+          amplifier.gain.setTargetAtTime(
+            sound === 'supersaw' ? 0.5 : sound === 'square' ? 0.3 : 0.1,
+            time + 0.015,
+            0.12 + values.decay * 1.1
+          );
+        } else {
+          envelope.offset.setValueAtTime(accent ? 1 : 0.65, time);
+          envelope.offset.setTargetAtTime(0, time, accent ? 0.08 : 0.16);
+          amplifier.gain.setTargetAtTime(accent ? 1 : 0.6, time, 0.002);
+        }
+      }
+      if (!held) amplifier.gain.setTargetAtTime(0, time + step * 0.55, track.voice === 'lead' ? 0.05 : 0.012);
+    },
+
+    stop(time) {
+      for (const source of [...oscillators, modulator, ...subs, ...extras, ...strip.sources])
+        source.stop(time);
+    },
+  };
+}
+
+/**
+ * An instrument that plays chords. The strings are made by oscillators. The sampler plays a
+ * loop cut from the recording, and its chords are only shown.
+ */
+function createPoly(
+  context: BaseAudioContext,
+  output: AudioNode,
+  song: Song,
+  track: PolyTrack,
+  samples: Samples,
+  settings: TrackSettings
+): Machine {
+  const step = stepLength(song);
+  // After everything else comes the tone: a tilt of the brightness, and an enhancer that lifts
+  // the upper middle and adds overtones there
+  const synthesized = !track.sample;
+  const shelf = new BiquadFilterNode(context, { type: 'highshelf', frequency: 2500 });
+  const presence = new BiquadFilterNode(context, { type: 'peaking', frequency: 3600, Q: 0.7 });
+  const exciter = new GainNode(context, { gain: 0 });
+  shelf.connect(presence).connect(output);
+  shelf
+    // A synthesizer is darker than a recording, so its overtones are made from lower down
+    .connect(new BiquadFilterNode(context, { type: 'highpass', frequency: synthesized ? 500 : 1200 }))
+    .connect(new GainNode(context, { gain: 8 }))
+    .connect(new WaveShaperNode(context, { curve: softClip, oversample: '2x' }))
+    .connect(new BiquadFilterNode(context, { type: 'highpass', frequency: 3500 }))
+    .connect(exciter)
+    .connect(output);
+  const strip = createStrip(context, shelf, track, settings, step);
+  const { envelope, values } = strip;
+  const ringing = new Set<AudioScheduledSourceNode>();
+  const ring = (source: AudioScheduledSourceNode) => {
+    ringing.add(source);
+    source.addEventListener('ended', () => ringing.delete(source));
+  };
+
+  // The chorus of the string machine: two copies of the sound, whose delays move slowly
+  const mix = new GainNode(context);
+  const wet = new GainNode(context, { gain: 0 });
+  const lfos = [0.51, 0.83].map((rate, index) => {
+    const lfo = new OscillatorNode(context, { frequency: rate });
+    const amount = new GainNode(context, { gain: 0.0022 });
+    const line = new DelayNode(context, { delayTime: 0.011 + index * 0.006, maxDelayTime: 0.05 });
+    lfo.connect(amount).connect(line.delayTime);
+    mix.connect(line).connect(wet);
+    lfo.start();
+    return lfo;
+  });
+  const chorus = (amount: number) => amount * 0.85;
+  wet.gain.value = chorus(values.chorus);
+
+  // The choir: the sound goes through narrow filters where a voice that sings "aah" is loudest,
+  // and a soft one that keeps the body of the notes
+  const voices = new GainNode(context, { gain: 0 });
+  const formants = [
+    new BiquadFilterNode(context, { type: 'lowpass', frequency: 420, Q: 0 }),
+    ...[700, 1150, 2700, 3400].map(
+      (frequency, index) => new BiquadFilterNode(context, { type: 'bandpass', frequency, Q: 6 + index * 2 })
+    ),
+  ];
+  formants.forEach((formant, index) => {
+    const level = new GainNode(context, { gain: [0.3, 1, 0.55, 0.3, 0.15][index] });
+    mix.connect(formant).connect(level).connect(voices);
+    wet.connect(formant);
+  });
+  // The singers waver a little, each row at its own speed
+  const vibratos = [5.3, 4.6, 5.9].map((rate) => {
+    const lfo = new OscillatorNode(context, { frequency: rate });
+    const depth = new GainNode(context, { gain: 8 });
+    lfo.connect(depth);
+    lfo.start();
+    return { lfo, depth };
+  });
+  // Softer than a sawtooth wave, like a voice before the mouth shapes it
+  const glottis = waveOf(
+    context,
+    Array.from({ length: 48 }, (_, index) => 1 / (index + 1) ** 1.35)
+  );
+  // The sidechain: every kick of the drum machine pushes the sound down, and it swells back up
+  const duck = new GainNode(context);
+  duck.connect(strip.input);
+  const kicks = song.tracks.find((other): other is DrumTrack => other.kind === 'drums');
+  voices.connect(duck);
+  const plain = new GainNode(context);
+  mix.connect(plain);
+  wet.connect(plain);
+  plain.connect(duck);
+
+  const pulse = waveOf(
+    context,
+    Array.from({ length: 40 }, (_, index) => Math.sin((index + 1) * Math.PI * 0.22) / (index + 1))
+  );
+  let sound = settings.wave ?? track.wave ?? 'analog';
+
+  function voice(wave: Wave, time: number) {
+    sound = wave;
+    const choir = wave === 'choir';
+    plain.gain.setTargetAtTime(choir ? 0 : 1, time, 0.015);
+    voices.gain.setTargetAtTime(choir ? (LEVELS.choir ?? 1) : 0, time, 0.015);
+    // The filter is opened for the choir, which would be too dark behind it
+    strip.tilt(choir ? 3600 : 0);
+  }
+  voice(sound, 0);
+
+  /** Plays one bar of the loop. Bars that follow each other are joined just before the bar line. */
+  // The loop of the sampler goes through a compressor
+  const loops = new DynamicsCompressorNode(context, { knee: 8, ratio: 5, attack: 0.005, release: 0.15 });
+  loops.connect(mix);
+  const tone = (key: Knob | 'on', amount: number): [AudioParam, number][] =>
+    key === 'bright' && !synthesized
+      ? [[shelf.gain, (amount - 0.5) * 30]]
+      : key === 'enhance'
+        ? [
+            [presence.gain, amount * 9],
+            [exciter.gain, amount * (synthesized ? 0.3 : 0.12)],
+          ]
+        : key === 'comp'
+          ? [[loops.threshold, -12 - amount * 36]]
+          : [];
+  for (const key of ['bright', 'enhance', 'comp'] as const) {
+    for (const [parameter, target] of tone(key, values[key])) parameter.value = target;
+  }
+  if (synthesized) strip.set('cutoff', values.bright);
+
+  function playLoop(bar: number, time: number) {
+    const { file, bars, from } = track.sample!;
+    const length = STEPS * step;
+    const join = 0.02;
+    const first = time < join;
+    const source = new AudioBufferSourceNode(context, { buffer: samples[file], loop: true });
+    const gain = new GainNode(context, { gain: 0 });
+    const offset = ((((bar - from) % bars) + bars) % bars) * length;
+    // Quieter than the recording, so that the drive stays clean until its knob is turned up
+    gain.gain.setValueAtTime(0, first ? time : time - join);
+    gain.gain.linearRampToValueAtTime(0.3, time);
+    gain.gain.setValueAtTime(0.3, time + length - join);
+    gain.gain.linearRampToValueAtTime(0, time + length);
+    source.connect(gain).connect(loops);
+    if (first) source.start(time, offset);
+    else source.start(time - join, (offset - join + bars * length) % (bars * length));
+    source.stop(time + length);
+    ring(source);
+  }
+
+  return {
+    set(key, value) {
+      strip.set(key, value);
+      // The brightness of a synthesizer is its filter
+      if (key === 'bright' && synthesized) strip.set('cutoff', value);
+      if (key === 'chorus') wet.gain.setTargetAtTime(chorus(Number(value)), context.currentTime, 0.015);
+      for (const [parameter, target] of tone(key, Number(value))) {
+        parameter.setTargetAtTime(target, context.currentTime, 0.015);
+      }
+    },
+
+    setWave(wave) {
+      voice(wave, context.currentTime);
+    },
+
+    schedule(at, time) {
+      const index = at % STEPS;
+      const bar = Math.floor(at / STEPS);
+      const pattern = track.patterns[track.order[bar]];
+
+      // The first sound of the drum machine is its kick
+      const kick = kicks && Number(kicks.patterns[kicks.order[bar]][kicks.sounds[0].id][index]);
+      if (kick && values.duck > 0) {
+        duck.gain.setTargetAtTime(1 - values.duck * 0.92, time, 0.004);
+        duck.gain.setTargetAtTime(1, time + 0.03, step * 1.1);
+      }
+      if (index === 0) {
+        strip.follow(bar, time);
+        if (track.sample && pattern.c.some(Boolean)) playLoop(bar, time);
+      }
+      if (!pattern.c[index]) return;
+
+      if (track.sample) {
+        // Every chord opens the filter as far as the envelope knob says
+        envelope.offset.setValueAtTime(1, time);
+        envelope.offset.setTargetAtTime(0, time, 0.2);
+        return;
+      }
+
+      const end = time + pattern.l[index] * step;
+      const velocity = pattern.v ? Number(pattern.v[index]) / 8 : 1;
+      const choir = sound === 'choir';
+      // A choir comes in more slowly than strings
+      const attack = (0.02 + values.attack * 0.6) * (choir ? 1.6 : 1) + (choir ? 0.06 : 0);
+      const release = 0.04 + values.release * 0.6;
+      for (const written of track.chords[pattern.c[index] - 1]) {
+        // Nobody sings as low as the bass note of the strings
+        let note = written;
+        while (choir && note < 45) note += 12;
+        const gain = new GainNode(context, { gain: 0 });
+        gain.gain.setValueAtTime(0, time);
+        // Quiet enough for a whole chord to stay clean in the drive
+        const level = 0.05 * velocity * (sound === 'pulse' ? (LEVELS.pulse ?? 1) : 1);
+        gain.gain.linearRampToValueAtTime(level, time + attack);
+        gain.gain.setTargetAtTime(0, Math.max(end, time + attack), release);
+        gain.connect(mix);
+
+        // The two oscillators of the string machine a little apart, or three rows of singers
+        (choir ? [-11, 0, 9] : [-7, 7]).forEach((detune, row) => {
+          const oscillator = new OscillatorNode(context, { frequency: frequencyOf(note), detune });
+          if (choir) {
+            oscillator.setPeriodicWave(glottis);
+            vibratos[row].depth.connect(oscillator.detune);
+          } else if (sound === 'pulse') oscillator.setPeriodicWave(pulse);
+          else oscillator.type = 'sawtooth';
+          oscillator.connect(gain);
+          oscillator.start(time);
+          oscillator.stop(Math.max(end, time + attack) + release * 6);
+          ring(oscillator);
+        });
+      }
+    },
+
+    stop(time) {
+      for (const source of [...ringing, ...lfos, ...vibratos.map(({ lfo }) => lfo), ...strip.sources])
+        source.stop(time);
+    },
+  };
+}
+
+/** A drum machine that plays samples. Its switches mute the sounds one by one. */
+function createDrums(
+  context: BaseAudioContext,
+  output: AudioNode,
+  track: DrumTrack,
+  samples: Samples,
+  settings: TrackSettings
+): Machine {
+  const bus = new GainNode(context, { gain: 0.9 });
+  bus.connect(output);
+  const gains = Object.fromEntries(
+    track.sounds.map(({ id }) => {
+      const gain = new GainNode(context, { gain: settings.sounds[id] ? 1 : 0 });
+      gain.connect(bus);
+      return [id, gain];
+    })
+  );
+
+  return {
+    set() {},
+
+    setSound(sound, on) {
+      gains[sound].gain.setTargetAtTime(on ? 1 : 0, context.currentTime, 0.008);
+    },
+
+    schedule(at, time) {
+      const pattern = track.patterns[track.order[Math.floor(at / STEPS)]];
+      for (const { id } of track.sounds) {
+        const velocity = Number(pattern[id][at % STEPS]);
+        if (!velocity) continue;
+        const source = new AudioBufferSourceNode(context, { buffer: samples[id] });
+        const gain = new GainNode(context, { gain: velocity / 8 });
+        source.connect(gain).connect(gains[id]);
+        source.start(time);
+      }
+    },
+
+    stop() {},
+  };
+}
+
+/** Builds the machines of a song into an audio context. They play the steps given to schedule(). */
+/** The stages of the master bus, which every track plays through */
+export const MASTERING = { comp: 'Comp', tape: 'Tape' } as const;
+export type Mastering = Record<keyof typeof MASTERING, boolean>;
+
+const TAPE = { push: 1.4, level: 0.9 };
+const COMP_LEVEL = 0.88;
+const tapeCurve = new Float32Array(2049).map((_, index) => Math.tanh((index / 1024 - 1) * 1.6) / 1.6);
+
+export function createEngine(
+  context: BaseAudioContext,
+  song: Song,
+  samples: Samples,
+  settings: Settings = defaults(song),
+  mastering: Mastering = { comp: false, tape: false }
+) {
+  // The master bus: every machine plays into the tape, the tape into the compressor and that into the limiter.
+  // A stage that is switched off lets the sound past it untouched.
+  const bus = new GainNode(context);
+  const limiter = new DynamicsCompressorNode(context, {
+    threshold: -9,
+    knee: 6,
+    ratio: 8,
+    attack: 0.003,
+    release: 0.12,
+  });
+  const master = new GainNode(context, { gain: 0.85 });
+  const analyser = new AnalyserNode(context, { fftSize: 1024 });
+  limiter.connect(master).connect(analyser).connect(context.destination);
+
+  // Tape: louder into a gentle curve that rounds the peaks, a little more bottom and a little less top
+  const tapeIn = new GainNode(context, { gain: TAPE.push });
+  const tape = new WaveShaperNode(context, { curve: tapeCurve, oversample: '2x' });
+  const bump = new BiquadFilterNode(context, { type: 'lowshelf', frequency: 90, gain: 1.5 });
+  const roll = new BiquadFilterNode(context, { type: 'highshelf', frequency: 9000, gain: -2 });
+  const tapeOut = new GainNode(context, { gain: TAPE.level });
+  tapeIn.connect(tape).connect(bump).connect(roll).connect(tapeOut);
+
+  // Compressor: slow enough to let the kick through, and it brings the quiet parts up to it
+  const comp = new DynamicsCompressorNode(context, {
+    threshold: -24,
+    knee: 12,
+    ratio: 3,
+    attack: 0.02,
+    release: 0.18,
+  });
+  const compOut = new GainNode(context, { gain: COMP_LEVEL });
+  comp.connect(compOut);
+
+  /** A stage with a way past it, and the switch between the two */
+  function stage(input: AudioNode, first: AudioNode, last: AudioNode, output: AudioNode, on: boolean) {
+    const wet = new GainNode(context, { gain: on ? 1 : 0 });
+    const dry = new GainNode(context, { gain: on ? 0 : 1 });
+    input.connect(first);
+    last.connect(wet).connect(output);
+    input.connect(dry).connect(output);
+    return (to: boolean) => {
+      wet.gain.setTargetAtTime(to ? 1 : 0, context.currentTime, 0.01);
+      dry.gain.setTargetAtTime(to ? 0 : 1, context.currentTime, 0.01);
+    };
+  }
+  const taped = new GainNode(context);
+  const switches = {
+    tape: stage(bus, tapeIn, tapeOut, taped, mastering.tape),
+    comp: stage(taped, comp, compOut, limiter, mastering.comp),
+  };
+
+  const machines: Record<string, Machine> = Object.fromEntries(
+    song.tracks.map((track) => [
+      track.id,
+      track.kind === 'drums'
+        ? createDrums(context, bus, track, samples, settings[track.id])
+        : track.kind === 'mono'
+          ? createMono(context, bus, song, track, settings[track.id])
+          : createPoly(context, bus, song, track, samples, settings[track.id]),
+    ])
+  );
+
+  return {
+    analyser,
+    machines,
+
+    /** Switches a stage of the master bus on or off */
+    setMaster(key: keyof Mastering, on: boolean) {
+      switches[key](on);
+    },
+
+    /** Plays one sixteenth note of the song at the given time of the context */
+    schedule(step: number, time: number) {
+      for (const machine of Object.values(machines)) machine.schedule(step, time);
+    },
+
+    /** Fades out and frees the machines */
+    stop() {
+      master.gain.setTargetAtTime(0, context.currentTime, 0.01);
+      for (const machine of Object.values(machines)) machine.stop(context.currentTime + 0.1);
+      setTimeout(() => master.disconnect(), 150);
+    },
+  };
+}
+
+export type Engine = ReturnType<typeof createEngine>;
