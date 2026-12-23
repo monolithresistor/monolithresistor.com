@@ -17,7 +17,7 @@ export interface Theme {
     md: string;
     lg: string;
     xl: string;
-  },
+  };
   colors: {
     text: string;
     background: string;
@@ -38,7 +38,7 @@ export interface Theme {
     md: number;
     lg: number;
     xl: number;
-  }
+  };
 }
 
 const theme: Theme = {
@@ -47,7 +47,7 @@ const theme: Theme = {
     sm: '480px',
     md: '768px',
     lg: '992px',
-    xl: '1200px'
+    xl: '1200px',
   },
   colors: {
     text: RICH_BLACK,
@@ -55,12 +55,12 @@ const theme: Theme = {
     main: INTERDIMENSIONAL_BLUE,
     accentLight: MAXIMUM_YELLOW_RED,
     accentDark: ROSEWOOD,
-    shadow: 'rgba(0,0,0,0.75)'
+    shadow: 'rgba(0,0,0,0.75)',
   },
   fontFamilies: {
     code: UBUNTU_MONO,
     heading: FRANCOIS_ONE,
-    text: UBUNTU_CONDENSED
+    text: UBUNTU_CONDENSED,
   },
   maxWidth: '1440px',
   padding: {
@@ -68,8 +68,8 @@ const theme: Theme = {
     sm: 10,
     md: 14,
     lg: 18,
-    xl: 25
-  }
+    xl: 25,
+  },
 };
 
 export default theme;

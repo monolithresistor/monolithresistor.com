@@ -1,0 +1,7 @@
+.cache/
+public/
+test-results/
+playwright-report/
+package-lock.json
+# Exported from Prismic
+custom-types/

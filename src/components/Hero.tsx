@@ -4,11 +4,11 @@ import type { PageData } from '../prismic';
 
 const Image = styled.div<{ $url?: string | null }>`
   position: relative;
-  background-image: url(${props => props.$url});
+  background-image: url(${(props) => props.$url});
   background-size: cover;
 
   ${down('sm')} {
-    background-image: url(${props => props.$url}&w=1280);
+    background-image: url(${(props) => props.$url}&w=1280);
   }
 
   background-position: center center;
@@ -33,7 +33,7 @@ const Image = styled.div<{ $url?: string | null }>`
 
 const Title = styled.h1`
   margin: 0;
-  font-family: ${props => props.theme.fontFamilies.text};
+  font-family: ${(props) => props.theme.fontFamilies.text};
   font-weight: normal;
   position: absolute;
   display: inline-block;
@@ -65,29 +65,29 @@ const Title = styled.h1`
 `;
 
 const LightTitle = styled(Title)`
-  color: ${props => props.theme.colors.accentLight};
-  text-shadow: 0.1vw 0.2vw 0.2vw ${props => props.theme.colors.shadow};
+  color: ${(props) => props.theme.colors.accentLight};
+  text-shadow: 0.1vw 0.2vw 0.2vw ${(props) => props.theme.colors.shadow};
 `;
 
 const DarkTitle = styled(Title)`
-  color: ${props => props.theme.colors.accentDark};
+  color: ${(props) => props.theme.colors.accentDark};
 
   ${down('md')} {
     text-shadow:
-      -1px -1px 0 ${props => props.theme.colors.background},
-      1px -1px 0 ${props => props.theme.colors.background},
-      -1px 1px 0 ${props => props.theme.colors.background},
-      1px 1px 0 ${props => props.theme.colors.background},
-      2px 3px 2px ${props => props.theme.colors.shadow};
+      -1px -1px 0 ${(props) => props.theme.colors.background},
+      1px -1px 0 ${(props) => props.theme.colors.background},
+      -1px 1px 0 ${(props) => props.theme.colors.background},
+      1px 1px 0 ${(props) => props.theme.colors.background},
+      2px 3px 2px ${(props) => props.theme.colors.shadow};
   }
 
   ${up('md')} {
     text-shadow:
-      -0.1vw -0.1vw 0 ${props => props.theme.colors.background},
-      0.1vw -0.1vw 0 ${props => props.theme.colors.background},
-      -0.1vw 0.1vw 0 ${props => props.theme.colors.background},
-      0.1vw 0.1vw 0 ${props => props.theme.colors.background},
-      0.2vw 0.3vw 0.2vw ${props => props.theme.colors.shadow};
+      -0.1vw -0.1vw 0 ${(props) => props.theme.colors.background},
+      0.1vw -0.1vw 0 ${(props) => props.theme.colors.background},
+      -0.1vw 0.1vw 0 ${(props) => props.theme.colors.background},
+      0.1vw 0.1vw 0 ${(props) => props.theme.colors.background},
+      0.2vw 0.3vw 0.2vw ${(props) => props.theme.colors.shadow};
   }
 `;
 

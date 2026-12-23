@@ -6,40 +6,40 @@ import type { IframeSlice } from '../prismic';
 
 const Title = styled.h3`
   margin: 0;
-  color: ${props => props.theme.colors.background};
-  background-color: ${props => props.theme.colors.accentDark};
+  color: ${(props) => props.theme.colors.background};
+  background-color: ${(props) => props.theme.colors.accentDark};
   padding: 5px 10px;
 `;
 
 const TitleContent = styled.div`
   width: 100%;
-  max-width: ${props => props.theme.maxWidth};
+  max-width: ${(props) => props.theme.maxWidth};
   margin: 0 auto;
 
   ${down('xs')} {
-    padding: 0 ${props => props.theme.padding.xs}px;
+    padding: 0 ${(props) => props.theme.padding.xs}px;
   }
 
   ${only('sm')} {
-    padding: 0 ${props => props.theme.padding.sm}px;
+    padding: 0 ${(props) => props.theme.padding.sm}px;
   }
 
   ${only('md')} {
-    padding: 0 ${props => props.theme.padding.md}px;
+    padding: 0 ${(props) => props.theme.padding.md}px;
   }
 
   ${only('lg')} {
-    padding: 0 ${props => props.theme.padding.lg}px;
+    padding: 0 ${(props) => props.theme.padding.lg}px;
   }
 
   ${up('lg')} {
-    padding: 0 ${props => props.theme.padding.xl}px;
+    padding: 0 ${(props) => props.theme.padding.xl}px;
   }
 `;
 
 const FixedHeightIframe = styled(LazyIframe)<{ $height: number }>`
   width: 100%;
-  height: ${props => props.$height}px;
+  height: ${(props) => props.$height}px;
   border: 0;
 `;
 
