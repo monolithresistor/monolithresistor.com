@@ -1,19 +1,16 @@
-import React from 'react';
-import { down, only, up } from 'styled-breakpoints';
 import styled from 'styled-components';
+import { down, only, up } from '../breakpoints';
 import Wrapper from '../components/Wrapper';
-import useWindowDimensions from '../hooks/useWindowDimensions';
-import { PrismicSlice, PrismicKeyText, PrismicWebLink } from '../prismic';
-import { Theme } from '../theme';
+import type { IframeSlice } from '../prismic';
 
-const Title = styled.h3<{ theme: Theme }>`
+const Title = styled.h3`
   margin: 0;
   color: ${props => props.theme.colors.background};
   background-color: ${props => props.theme.colors.accentDark};
   padding: 5px 10px;
 `;
 
-const TitleContent = styled.div<{ theme: Theme }>`
+const TitleContent = styled.div`
   width: 100%;
   max-width: ${props => props.theme.maxWidth};
   margin: 0 auto;
@@ -39,76 +36,54 @@ const TitleContent = styled.div<{ theme: Theme }>`
   }
 `;
 
-const SixteenToNineBox = styled.div`
-  position: relative;
-  height: 0;
-  padding-bottom: 56.25%;
-  overflow: hidden;
-`;
-
-const StyledIframe = styled.iframe<{ height?: number, fullWidth?: boolean }>`
+const FixedHeightIframe = styled.iframe<{ $height: number }>`
   width: 100%;
-  height: ${props => props.height ? `${props.height}px` : '100%'};
+  height: ${props => props.$height}px;
   border: 0;
-  ${props => props.fullWidth && `
-    position: absolute;
-    top: 0;
-    bottom: 0;
-  `}
 `;
 
-interface IframeNonRepeatable {
-  iframe_title: PrismicKeyText;
-  iframe_link: PrismicWebLink;
-  iframe_full_width: boolean;
-  iframe_height?: number;
-}
+// 16:9, but never taller than the window
+const FullWidthIframe = styled.iframe`
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 100vh;
+  border: 0;
+`;
 
-export type IframeSlice = PrismicSlice<IframeNonRepeatable, null, 'iframe'>;
+// YouTube refuses to play (error 153) without a referrer, and Gatsby's default headers on Netlify remove it
+const referrerPolicy = 'strict-origin-when-cross-origin';
 
-const Iframe: React.FunctionComponent<IframeNonRepeatable> = (props) => {
-  const { height, width } = useWindowDimensions();
-  const {
-    iframe_title: title,
-    iframe_link: link,
-    iframe_full_width: fullWidth,
-    iframe_height: iframeHeight = 250,
-  } = props;
+const Iframe = ({
+  iframe_title: heading,
+  iframe_link: link,
+  iframe_full_width: fullWidth,
+  iframe_height: height,
+}: IframeSlice['primary']) => {
+  const url = 'url' in link ? link.url : undefined;
+  const title = heading ?? undefined;
 
-  if (!link) {
+  if (!url) {
     throw new Error('No link');
   }
 
   if (fullWidth) {
-    if (height / width < 0.5625) {
-      return (
-        <>
-          <Title>
-            <TitleContent>{title}</TitleContent>
-          </Title>
-          <StyledIframe src={link.url} title={title} height={height} />
-        </>
-      );
-    } else {
-      return (
-        <>
-          <Title>
-            <TitleContent>{title}</TitleContent>
-          </Title>
-          <SixteenToNineBox>
-            <StyledIframe src={link.url} title={title} fullWidth={true} />
-          </SixteenToNineBox>
-        </>
-      );
-    }
+    return (
+      <>
+        <Title>
+          <TitleContent>{title}</TitleContent>
+        </Title>
+        <FullWidthIframe src={url} title={title} referrerPolicy={referrerPolicy} />
+      </>
+    );
   }
 
   return (
     <Wrapper>
       <Title>{title}</Title>
-      <StyledIframe src={link.url} title={title} height={iframeHeight} />
+      <FixedHeightIframe src={url} title={title} referrerPolicy={referrerPolicy} $height={height ?? 250} />
     </Wrapper>
-  )
+  );
 };
 
 export default Iframe;

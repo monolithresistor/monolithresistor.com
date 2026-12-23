@@ -1,12 +1,10 @@
-import React from 'react';
 import styled from 'styled-components';
-import { down, only, up } from 'styled-breakpoints';
-import { Theme } from '../theme';
-import { PrismicImage, PrismicKeyText } from '../prismic';
+import { down, only, up } from '../breakpoints';
+import type { PageData } from '../prismic';
 
-const Image = styled.div<{ image: PrismicImage }>`
+const Image = styled.div<{ $url?: string | null }>`
   position: relative;
-  background-image: url(${props => props.image.url});
+  background-image: url(${props => props.$url});
   background-size: cover;
   background-position: center center;
   height: 120px;
@@ -28,7 +26,7 @@ const Image = styled.div<{ image: PrismicImage }>`
   }
 `;
 
-const Title = styled.div<{ theme: Theme }>`
+const Title = styled.div`
   position: absolute;
   display: inline-block;
   text-align: right;
@@ -86,14 +84,13 @@ const DarkTitle = styled(Title)`
 `;
 
 interface HeroProps {
-  title: PrismicKeyText;
-  titleStyle: 'Light' | 'Dark';
-  image: PrismicImage;
-  theme: Theme;
+  title: PageData['title'];
+  titleStyle: PageData['title_style'];
+  image: PageData['image'];
 }
 
-const Hero: React.FunctionComponent<HeroProps> = ({ title, titleStyle, image }) => (
-  <Image image={image}>
+const Hero = ({ title, titleStyle, image }: HeroProps) => (
+  <Image $url={image.url}>
     {title && titleStyle === 'Light' && <LightTitle>{title}</LightTitle>}
     {title && titleStyle === 'Dark' && <DarkTitle>{title}</DarkTitle>}
   </Image>

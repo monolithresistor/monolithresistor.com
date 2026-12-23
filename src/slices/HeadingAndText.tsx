@@ -1,25 +1,9 @@
-import { RichText } from 'prismic-reactjs';
-import React from 'react';
-import styled from 'styled-components';
-import { PrismicSlice, PrismicKeyText, PrismicRichText } from '../prismic';
+import { PrismicRichText } from '@prismicio/react';
 import Wrapper from '../components/Wrapper';
+import { linkResolver } from '../linkResolver';
+import type { HeadingAndTextSlice } from '../prismic';
 
-const Heading = styled.h2`
-`;
-
-const Text = styled.div`
-`;
-
-interface HeadingAndTextNonRepeatable {
-  heading: PrismicKeyText;
-  text: PrismicRichText;
-}
-
-export type HeadingAndTextSlice = PrismicSlice<HeadingAndTextNonRepeatable, null, 'heading_and_text'>;
-
-const HeadingAndText: React.FunctionComponent<HeadingAndTextNonRepeatable> = (props) => {
-  const { heading, text } = props;
-
+const HeadingAndText = ({ heading, text }: HeadingAndTextSlice['primary']) => {
   if (!heading) {
     throw new Error('No heading');
   }
@@ -30,10 +14,12 @@ const HeadingAndText: React.FunctionComponent<HeadingAndTextNonRepeatable> = (pr
 
   return (
     <Wrapper>
-      <Heading>{heading}</Heading>
-      <Text>{RichText.render(text)}</Text>
+      <h2>{heading}</h2>
+      <div>
+        <PrismicRichText field={text} linkResolver={linkResolver} />
+      </div>
     </Wrapper>
-  )
+  );
 };
 
 export default HeadingAndText;

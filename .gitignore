@@ -3,3 +3,5 @@ public/
 .cache/
 .env*
 .editorconfig
+test-results/
+playwright-report/

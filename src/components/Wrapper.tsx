@@ -1,8 +1,7 @@
 import styled from 'styled-components';
-import { down, only, up } from 'styled-breakpoints';
-import { Theme } from '../theme';
+import { down, only, up } from '../breakpoints';
 
-const Wrapper = styled.div<{ theme: Theme }>`
+const Wrapper = styled.div`
   width: 100%;
   max-width: ${props => props.theme.maxWidth};
   margin: 0 auto;

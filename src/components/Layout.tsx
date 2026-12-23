@@ -1,13 +1,10 @@
 import React from 'react';
-import { Helmet } from 'react-helmet';
 import { createGlobalStyle, ThemeProvider } from 'styled-components';
 import styledNormalize from 'styled-normalize';
-import { only, up } from 'styled-breakpoints';
+import { only, up } from '../breakpoints';
 import theme from '../theme';
-import { PrismicKeyText, PrismicImage } from '../prismic';
-import Footer from '../components/Footer';
-import Header from '../components/Header';
-import SEO from '../components/SEO';
+import Footer from './Footer';
+import Header from './Header';
 
 const GlobalStyle = createGlobalStyle`
   ${styledNormalize}
@@ -68,25 +65,13 @@ const GlobalStyle = createGlobalStyle`
   }
 `;
 
-interface LayoutProps {
-  title?: PrismicKeyText;
-  description?: PrismicKeyText;
-  image?: PrismicImage;
-}
-
-const Layout: React.FunctionComponent<LayoutProps> = ({ title, description, image, children }) => (
-  <>
-    <Helmet>
-      <link href="https://fonts.googleapis.com/css?family=Francois+One|Ubuntu+Condensed|Ubuntu+Mono&amp;display=swap" rel="stylesheet" />
-    </Helmet>
-    <SEO title={title} description={description} image={image} />
-    <ThemeProvider theme={theme}>
-      <GlobalStyle />
-      <Header theme={theme} />
-      {children}
-      <Footer theme={theme} />
-    </ThemeProvider>
-  </>
+const Layout = ({ children }: { children: React.ReactNode }) => (
+  <ThemeProvider theme={theme}>
+    <GlobalStyle />
+    <Header />
+    {children}
+    <Footer />
+  </ThemeProvider>
 );
 
 export default Layout;
