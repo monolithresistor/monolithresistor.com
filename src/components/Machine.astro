@@ -26,9 +26,37 @@ const bars = Array.from({ length: song.bars }, (_, index) => index);
 
 // Which machines play in each bar, for the map of the song
 const rows = [
-  (bar: number) => DRUMS.some((drum) => /[1-9]/.test(drumPattern(bar)[drum])),
-  ...SYNTHS.map((synth: Synth) => (bar: number) => synthPattern(synth, bar).n.some(Boolean)),
+  {
+    order: song.drums.order,
+    active: (bar: number) => DRUMS.some((drum) => /[1-9]/.test(drumPattern(bar)[drum])),
+  },
+  ...SYNTHS.map((synth: Synth) => ({
+    order: song[synth].order,
+    active: (bar: number) => synthPattern(synth, bar).n.some(Boolean),
+  })),
 ];
+
+// The map shows every stretch of bars that repeats one pattern, with the number of the pattern
+const stretches = rows.flatMap(({ order, active }, row) =>
+  bars
+    .filter((bar) => order[bar] !== order[bar - 1])
+    .map((start) => {
+      const end = bars.find((bar) => bar > start && order[bar] !== order[start]) ?? song.bars;
+      const name = String(order[start] + 1);
+      // The number is shown where it fits: the bars are narrow on a phone
+      const room = (end - start) / name.length;
+      return {
+        row,
+        start,
+        length: end - start,
+        name,
+        active: active(start),
+        fits: room >= 3 ? 3 : room >= 2 ? 2 : room >= 1 ? 1 : 0,
+      };
+    })
+);
+const percent = (bar: number) => `${(bar / song.bars) * 100}%`;
+const third = (row: number) => `${(row / 3) * 100}%`;
 ---
 
 <section class="machine wrapper" aria-labelledby="machine-title" data-bars={song.bars}>
@@ -68,10 +96,34 @@ const rows = [
       aria-valuenow="1"
       aria-valuetext={`Bar 1 of ${song.bars}`}
     >
-      <svg viewBox={`0 0 ${song.bars} 3`} preserveAspectRatio="none" aria-hidden="true">
-        {rows.flatMap((active, row) =>
-          bars.filter(active).map((bar) => <rect x={bar} y={row} width="1" height="1" />)
-        )}
+      <svg aria-hidden="true">
+        {stretches
+          .filter(({ active }) => active)
+          .map(({ row, start, length }) => (
+            <rect x={percent(start)} y={third(row)} width={percent(length)} height="33.4%" />
+          ))}
+        {bars.slice(1).map((bar) => (
+          <line
+            class:list={[bar % 8 === 0 ? 'eighth' : 'bar']}
+            x1={percent(bar)}
+            x2={percent(bar)}
+            y1="0"
+            y2="100%"
+          />
+        ))}
+        {[1, 2].map((row) => (
+          <line class="eighth" x1="0" x2="100%" y1={third(row)} y2={third(row)} />
+        ))}
+        {stretches.map(({ row, start, name, active, fits }) => (
+          <text
+            class:list={[`fits-${fits}`, { silent: !active }]}
+            x={percent(start)}
+            dx="3"
+            y={third(row + 0.5)}
+          >
+            {name}
+          </text>
+        ))}
       </svg>
       <div class="played"></div>
     </div>
@@ -447,7 +499,8 @@ const rows = [
 
   .box {
     position: relative;
-    padding: 0.5rem 0.5rem 1rem;
+    /* The same on every side: the name on the bottom line takes no room */
+    padding: 0.5rem;
     border: 3px solid var(--green);
   }
 
@@ -593,7 +646,7 @@ const rows = [
   /* Map of the song: drums, bass and lead from top to bottom */
   .song {
     position: relative;
-    height: 2rem;
+    height: 3.6rem;
     margin: 0.8rem 0;
     border: 3px solid;
     cursor: pointer;
@@ -606,6 +659,33 @@ const rows = [
     height: 100%;
     fill: var(--dim);
     shape-rendering: crispEdges;
+  }
+
+  /* Grid of bars, with a stronger line every eight bars */
+  .song line {
+    stroke: var(--black);
+    stroke-width: 1;
+  }
+
+  .song .bar {
+    display: none;
+    opacity: 0.45;
+  }
+
+  /* Number of the pattern, where a stretch of bars is wide enough for it */
+  .song text {
+    display: none;
+    fill: var(--black);
+    font-size: 0.62rem;
+    dominant-baseline: central;
+  }
+
+  .song .silent {
+    fill: var(--dim);
+  }
+
+  .song .fits-3 {
+    display: block;
   }
 
   .played {
@@ -847,11 +927,15 @@ const rows = [
 
   @container (min-width: 34rem) {
     .box {
-      padding: 0.8rem 0.8rem 1.2rem;
+      padding: 0.8rem;
     }
 
     .readout {
       grid-column: auto;
+    }
+
+    .song :is(.bar, .fits-2) {
+      display: block;
     }
 
     .transport {
@@ -860,7 +944,8 @@ const rows = [
   }
 
   @container (min-width: 44rem) {
-    .scope {
+    .scope,
+    .song .fits-1 {
       display: block;
     }
 

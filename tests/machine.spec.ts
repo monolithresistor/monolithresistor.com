@@ -109,6 +109,9 @@ test.describe('Electrostatic machine', () => {
 
   test('map of the song jumps to a bar', async ({ page }) => {
     const machine = page.locator('.machine');
+    // The map is a grid of bars and shows the number of the pattern of each machine from the first bar on
+    await expect(machine.locator('.song line').first()).toBeAttached();
+    await expect(machine.locator('.song text[x="0%"]')).toHaveText(['1', '1', '1']);
     const map = machine.getByRole('slider', { name: 'Position in the song' });
     const position = machine.locator('output');
 
