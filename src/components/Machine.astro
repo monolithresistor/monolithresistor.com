@@ -1,76 +1,57 @@
 ---
-// Electrostatic played live by a drum machine and two bass synthesizers.
-// The sound is made in src/scripts/electrostatic.ts.
-import {
-  DRUMS,
-  KNOBS,
-  STEPS,
-  SYNTHS,
-  WAVES,
-  defaults,
-  drumPattern,
-  patternName,
-  song,
-  synthPattern,
-  type Synth,
-} from '../scripts/electrostatic';
+// The band's tracks played live by drum machines and synthesizers.
+// The songs and their sound are made in src/scripts/player.ts.
+import { KNOB_NAMES, STEPS, VOICES, WAVES, defaults, patternName, plays, songs } from '../scripts/player';
 
-const drumNames = { bd: 'Kick', sd: 'Snare', rs: 'Rim', ch: 'Hat', cp: 'Clap' };
-const knobNames = { cutoff: 'Cutoff', resonance: 'Reso', env: 'Env', drive: 'Drive', delay: 'Delay' };
-const synthNames = { bass: 'Bass', lead: 'Lead' };
 const waveNames = { sawtooth: 'Saw', square: 'Square' };
-
-const settings = defaults();
 const steps = Array.from({ length: STEPS }, (_, index) => index);
-const bars = Array.from({ length: song.bars }, (_, index) => index);
+const first = songs[0];
 
-// Which machines play in each bar, for the map of the song
-const rows = [
-  {
-    order: song.drums.order,
-    active: (bar: number) => DRUMS.some((drum) => /[1-9]/.test(drumPattern(bar)[drum])),
-  },
-  ...SYNTHS.map((synth: Synth) => ({
-    order: song[synth].order,
-    active: (bar: number) => synthPattern(synth, bar).n.some(Boolean),
-  })),
-];
-
-// The map shows every stretch of bars that repeats one pattern, with the number of the pattern
-const stretches = rows.flatMap(({ order, active }, row) =>
-  bars
-    .filter((bar) => order[bar] !== order[bar - 1])
-    .map((start) => {
-      const end = bars.find((bar) => bar > start && order[bar] !== order[start]) ?? song.bars;
-      const name = String(order[start] + 1);
-      // The number is shown where it fits: the bars are narrow on a phone
-      const room = (end - start) / name.length;
-      return {
-        row,
-        start,
-        length: end - start,
-        name,
-        active: active(start),
-        fits: room >= 3 ? 3 : room >= 2 ? 2 : room >= 1 ? 1 : 0,
-      };
-    })
-);
-const percent = (bar: number) => `${(bar / song.bars) * 100}%`;
-const third = (row: number) => `${(row / 3) * 100}%`;
+const decks = songs.map((song) => {
+  const bars = Array.from({ length: song.bars }, (_, index) => index);
+  // The map shows every stretch of bars that repeats one pattern, with the number of the pattern
+  const stretches = song.tracks.flatMap(({ order }, row) =>
+    bars
+      .filter((bar) => order[bar] !== order[bar - 1])
+      .map((start) => {
+        const end = bars.find((bar) => bar > start && order[bar] !== order[start]) ?? song.bars;
+        const name = String(order[start] + 1);
+        // The number is shown where it fits: the bars are narrow on a phone
+        const room = ((end - start) / name.length) * (99 / song.bars);
+        return {
+          row,
+          start,
+          length: end - start,
+          name,
+          active: plays(song.tracks[row], start),
+          fits: room >= 3 ? 3 : room >= 2 ? 2 : room >= 1 ? 1 : 0,
+        };
+      })
+  );
+  const rows = song.tracks.length;
+  return {
+    song,
+    bars,
+    stretches,
+    rows,
+    settings: defaults(song),
+    across: (bar: number) => `${(bar / song.bars) * 100}%`,
+    down: (row: number) => `${(row / rows) * 100}%`,
+  };
+});
 ---
 
-<section class="machine wrapper" aria-labelledby="machine-title" data-bars={song.bars}>
+<section class="machine wrapper" aria-labelledby="machine-title" data-song={first.id}>
   <div class="box">
     <div class="transport">
       <button class="play" type="button" aria-pressed="false">
         <span class="icon" aria-hidden="true"></span>
-        <span class="visually-hidden">Play Electrostatic</span>
+        <span class="visually-hidden">Play {first.title}</span>
       </button>
       <div class="title">
         <h2 id="machine-title" class="visually-hidden">
-          Electrostatic
+          {first.title}
         </h2>
-        {/* More tracks will come here */}
         <div class="track">
           <button
             class="chosen"
@@ -85,191 +66,226 @@ const third = (row: number) => `${(row / 3) * 100}%`;
               Track
             </span>
             <span id="machine-chosen" class="name">
-              Electrostatic
+              {first.title}
             </span>
             <span class="arrow" aria-hidden="true"></span>
           </button>
           <ul id="machine-tracks" class="tracks" role="listbox" aria-labelledby="machine-track" hidden>
-            <li role="option" aria-selected="true" tabindex="-1">
-              Electrostatic
-            </li>
+            {songs.map((song) => (
+              <li
+                role="option"
+                aria-selected={song === first ? 'true' : 'false'}
+                tabindex="-1"
+                data-song={song.id}
+              >
+                {song.title}
+              </li>
+            ))}
           </ul>
         </div>
       </div>
       <canvas class="scope" width="96" height="32" aria-hidden="true"></canvas>
       <div class="readout">
-        <span class="tempo">{song.bpm} BPM</span>
-        <output aria-label="Bar">001/{String(song.bars).padStart(3, '0')}</output>
+        <span class="tempo">{first.bpm} BPM</span>
+        <output aria-label="Bar">001/{String(first.bars).padStart(3, '0')}</output>
       </div>
-      <p class="about">Our track, played live in your browser. Mute the drums and turn the knobs.</p>
+      <p class="about">Our tracks, played live in your browser. Mute the drums and turn the knobs.</p>
     </div>
 
-    <div
-      class="song"
-      role="slider"
-      tabindex="0"
-      aria-label="Position in the song"
-      aria-valuemin="1"
-      aria-valuemax={song.bars}
-      aria-valuenow="1"
-      aria-valuetext={`Bar 1 of ${song.bars}`}
-    >
-      <svg aria-hidden="true">
-        {stretches
-          .filter(({ active }) => active)
-          .map(({ row, start, length }) => (
-            <rect x={percent(start)} y={third(row)} width={percent(length)} height="33.4%" />
-          ))}
-        {bars.slice(1).map((bar) => (
-          <line
-            class:list={[bar % 8 === 0 ? 'eighth' : 'bar']}
-            x1={percent(bar)}
-            x2={percent(bar)}
-            y1="0"
-            y2="100%"
-          />
-        ))}
-        {[1, 2].map((row) => (
-          <line class="eighth" x1="0" x2="100%" y1={third(row)} y2={third(row)} />
-        ))}
-        {stretches.map(({ row, start, name, active, fits }) => (
-          <text
-            class:list={[`fits-${fits}`, { silent: !active }]}
-            x={percent(start)}
-            dx="3"
-            y={third(row + 0.5)}
-          >
-            {name}
-          </text>
-        ))}
-      </svg>
-      <div class="played"></div>
-    </div>
-
-    <div class="units">
-      <div class="unit">
-        <div class="head">
-          <h3>
-            TR-909 <small>Drums</small>
-          </h3>
-          <span class="pattern" data-pattern="drums">
-            {patternName('drums', 0)}
-          </span>
-        </div>
-        {DRUMS.map((drum) => (
-          <div class="row">
-            <button class="switch" type="button" aria-pressed="true" data-drum={drum}>
-              {drumNames[drum]}
-            </button>
-            <div class="steps" data-row={drum} aria-hidden="true">
-              {steps.map((step) => (
-                <i style={`--v:${Number(drumPattern(0)[drum][step]) / 9 || 0}`} />
+    {decks.map(({ song, bars, stretches, rows, settings, across, down }) => (
+      <div class="deck" data-deck={song.id} hidden={song !== first}>
+        <div
+          class="song"
+          style={`--rows:${rows}`}
+          role="slider"
+          tabindex="0"
+          aria-label="Position in the song"
+          aria-valuemin="1"
+          aria-valuemax={song.bars}
+          aria-valuenow="1"
+          aria-valuetext={`Bar 1 of ${song.bars}`}
+        >
+          <svg aria-hidden="true">
+            {stretches
+              .filter(({ active }) => active)
+              .map(({ row, start, length }) => (
+                <rect
+                  x={across(start)}
+                  y={down(row)}
+                  width={across(length)}
+                  height={`${100 / rows + 0.1}%`}
+                />
               ))}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {SYNTHS.map((synth) => (
-        <div class="unit" data-synth={synth}>
-          <div class="head">
-            <h3>
-              TB-303 <small>{synthNames[synth]}</small>
-            </h3>
-            <span class="pattern" data-pattern={synth}>
-              {patternName(synth, 0)}
-            </span>
-          </div>
-          <div class="row">
-            <button class="switch" type="button" aria-pressed="true" data-power>
-              {synthNames[synth]}
-            </button>
-            <div class="steps notes" data-row={synth} aria-hidden="true">
-              {steps.map(() => (
-                <i />
-              ))}
-            </div>
-          </div>
-          <div class="row" role="group" aria-label="Waveform">
-            <span class="label">Wave</span>
-            <div class="pair">
-              {WAVES.map((wave) => (
-                <button
-                  class="wave"
-                  type="button"
-                  aria-pressed={settings[synth].wave === wave ? 'true' : 'false'}
-                  data-wave={wave}
-                >
-                  {waveNames[wave]}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div class="knobs">
-            {KNOBS.map((knob) => (
-              <label class="knob">
-                <span class="dial" style={`--v:${settings[synth][knob]}`}>
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    value={settings[synth][knob] * 100}
-                    data-knob={knob}
-                    data-default={settings[synth][knob] * 100}
-                  />
-                </span>
-                <span>{knobNames[knob]}</span>
-              </label>
+            {bars.slice(1).map((bar) => (
+              <line
+                class:list={[bar % 8 === 0 ? 'eighth' : 'bar']}
+                x1={across(bar)}
+                x2={across(bar)}
+                y1="0"
+                y2="100%"
+              />
             ))}
-          </div>
+            {song.tracks.slice(1).map((_, row) => (
+              <line class="eighth" x1="0" x2="100%" y1={down(row + 1)} y2={down(row + 1)} />
+            ))}
+            {stretches.map(({ row, start, name, active, fits }) => (
+              <text
+                class:list={[`fits-${fits}`, { silent: !active }]}
+                x={across(start)}
+                dx="3"
+                y={down(row + 0.5)}
+              >
+                {name}
+              </text>
+            ))}
+          </svg>
+          <div class="played"></div>
         </div>
-      ))}
-    </div>
+
+        <div class="units">
+          {song.tracks.map((track) =>
+            track.kind === 'drums' ? (
+              <div class="unit" data-track={track.id}>
+                <div class="head">
+                  <h3>
+                    {track.title} <small>{track.name}</small>
+                  </h3>
+                  <span class="pattern" data-pattern={track.id}>
+                    {patternName(track, 0)}
+                  </span>
+                </div>
+                {track.sounds.map((sound) => (
+                  <div class="row">
+                    <button class="switch" type="button" aria-pressed="true" data-drum={sound.id}>
+                      {sound.label}
+                    </button>
+                    <div class="steps" data-row={sound.id} aria-hidden="true">
+                      {steps.map((step) => (
+                        <i style={`--v:${Number(track.patterns[track.order[0]][sound.id][step]) / 9 || 0}`} />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div class="unit" data-track={track.id} data-synth={track.id}>
+                <div class="head">
+                  <h3>
+                    {track.title} <small>{track.name}</small>
+                  </h3>
+                  <span class="pattern" data-pattern={track.id}>
+                    {patternName(track, 0)}
+                  </span>
+                </div>
+                <div class="row">
+                  <button class="switch" type="button" aria-pressed="true" data-power>
+                    {track.name}
+                  </button>
+                  <div class="steps notes" data-row={track.id} aria-hidden="true">
+                    {steps.map(() => (
+                      <i />
+                    ))}
+                  </div>
+                </div>
+                {track.voice === 'tb303' && (
+                  <div class="row" role="group" aria-label="Waveform">
+                    <span class="label">Wave</span>
+                    <div class="pair">
+                      {WAVES.map((wave) => (
+                        <button
+                          class="wave"
+                          type="button"
+                          aria-pressed={settings[track.id].wave === wave ? 'true' : 'false'}
+                          data-wave={wave}
+                        >
+                          {waveNames[wave]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div class="knobs">
+                  {VOICES[track.voice].map((knob) => (
+                    <label class="knob">
+                      <span class="dial" style={`--v:${track.knobs[knob] ?? 0}`}>
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          value={(track.knobs[knob] ?? 0) * 100}
+                          data-knob={knob}
+                          data-default={(track.knobs[knob] ?? 0) * 100}
+                        />
+                      </span>
+                      <span>{KNOB_NAMES[knob]}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )
+          )}
+        </div>
+      </div>
+    ))}
     <p class="version">MONOLITH PLAYER V1.0</p>
   </div>
 </section>
 
 <script>
   import {
-    DRUMS,
-    STEP,
     STEPS,
-    SYNTHS,
+    cells,
     createEngine,
     defaults,
-    drumPattern,
-    patternName,
     loadSamples,
-    song,
-    synthPattern,
-    type Drum,
+    patternName,
+    range,
+    songs,
+    stepLength,
     type Engine,
     type Knob,
-    type Synth,
-    type Track,
+    type Samples,
+    type Song,
     type Wave,
-  } from '../scripts/electrostatic';
+  } from '../scripts/player';
 
   const root = document.querySelector<HTMLElement>('.machine');
 
   if (root) {
     const playButton = root.querySelector<HTMLButtonElement>('.play')!;
     const position = root.querySelector('output')!;
-    const slider = root.querySelector<HTMLElement>('.song')!;
-    const played = root.querySelector<HTMLElement>('.played')!;
     const scope = root.querySelector('canvas')!;
-    const rows = new Map(
-      Array.from(root.querySelectorAll<HTMLElement>('.steps'), (row) => [
-        row.dataset.row!,
-        Array.from(row.children),
-      ])
-    );
 
-    const patterns = root.querySelectorAll<HTMLElement>('.pattern');
-    const total = song.bars * STEPS;
-    const settings = defaults();
+    /** A song and its part of the page: the map, the machines and where their knobs are */
+    function mount(song: Song) {
+      const deck = root!.querySelector<HTMLElement>(`[data-deck="${song.id}"]`)!;
+      return {
+        song,
+        deck,
+        slider: deck.querySelector<HTMLElement>('.song')!,
+        played: deck.querySelector<HTMLElement>('.played')!,
+        labels: deck.querySelectorAll<HTMLElement>('.pattern'),
+        rows: new Map(
+          Array.from(deck.querySelectorAll<HTMLElement>('.steps'), (row) => [
+            row.dataset.row!,
+            Array.from(row.children) as HTMLElement[],
+          ])
+        ),
+        // Notes are drawn as a piano roll between the lowest and highest note of the instrument
+        ranges: new Map(
+          song.tracks.flatMap((track) => (track.kind === 'drums' ? [] : [[track.id, range(track)]]))
+        ),
+        settings: defaults(song),
+        total: song.bars * STEPS,
+        step: stepLength(song),
+      };
+    }
+
+    type Deck = ReturnType<typeof mount>;
+    const decks = new Map(songs.map((song) => [song.id, mount(song)]));
+    const samples = new Map<string, Samples>();
+    let deck = decks.get(songs[0].id)!;
     let context: AudioContext | undefined;
-    let samples: Record<Drum, AudioBuffer> | undefined;
     let engine: Engine | undefined;
     let timer = 0;
     // The bar where the song starts or is, and the step shown on the screen
@@ -279,49 +295,59 @@ const third = (row: number) => `${(row / 3) * 100}%`;
     let startTime = 0;
     let nextStep = 0;
 
-    // Notes are drawn as a piano roll between the lowest and highest note of the synthesizer
-    const range = Object.fromEntries(
-      SYNTHS.map((synth) => {
-        const notes = song[synth].patterns.flatMap((pattern) => pattern.n).filter(Boolean);
-        return [synth, { low: Math.min(...notes), span: Math.max(...notes) - Math.min(...notes) }];
-      })
-    ) as Record<Synth, { low: number; span: number }>;
-
     function drawBar() {
-      for (const drum of DRUMS) {
-        const pattern = drumPattern(bar)[drum];
-        rows.get(drum)!.forEach((cell, step) => {
-          (cell as HTMLElement).style.setProperty('--v', String(Number(pattern[step]) / 9 || 0));
-        });
-      }
-      for (const synth of SYNTHS) {
-        const pattern = synthPattern(synth, bar);
-        rows.get(synth)!.forEach((cell, step) => {
-          const note = pattern.n[step];
-          (cell as HTMLElement).style.setProperty(
-            '--p',
-            String((note - range[synth].low) / range[synth].span)
+      const { song, rows, ranges } = deck;
+      for (const track of song.tracks) {
+        if (track.kind === 'drums') {
+          const pattern = track.patterns[track.order[bar]];
+          for (const { id } of track.sounds) {
+            rows.get(id)!.forEach((cell, step) => {
+              cell.style.setProperty('--v', String(Number(pattern[id][step]) / 9 || 0));
+            });
+          }
+          continue;
+        }
+        const { low, span } = ranges.get(track.id)!;
+        const height = (note: number) => String((note - low) / span);
+        cells(track, bar).forEach(({ notes, struck, accent }, step) => {
+          const cell = rows.get(track.id)![step];
+          cell.classList.toggle('note', notes.length === 1);
+          cell.classList.toggle('accent', accent);
+          cell.classList.toggle('slide', notes.length > 0 && !struck);
+          if (track.kind === 'mono') {
+            cell.style.setProperty('--p', height(notes[0] ?? low));
+            return;
+          }
+          // A chord is one line for each of its notes
+          cell.replaceChildren(
+            ...notes.map((note) => {
+              const line = document.createElement('b');
+              line.style.setProperty('--p', height(note));
+              return line;
+            })
           );
-          cell.classList.toggle('note', note > 0);
-          cell.classList.toggle('accent', pattern.a[step] === '1');
-          cell.classList.toggle('slide', note > 0 && pattern.s[step] === '1');
         });
       }
-      for (const label of patterns) label.textContent = patternName(label.dataset.pattern as Track, bar);
+      for (const label of deck.labels) {
+        label.textContent = patternName(
+          song.tracks.find(({ id }) => id === label.dataset.pattern)!,
+          bar
+        );
+      }
       position.textContent = `${String(bar + 1).padStart(3, '0')}/${String(song.bars).padStart(3, '0')}`;
-      slider.setAttribute('aria-valuenow', String(bar + 1));
-      slider.setAttribute('aria-valuetext', `Bar ${bar + 1} of ${song.bars}`);
+      deck.slider.setAttribute('aria-valuenow', String(bar + 1));
+      deck.slider.setAttribute('aria-valuetext', `Bar ${bar + 1} of ${song.bars}`);
     }
 
     function drawStep(step: number) {
       if (step === shown) return;
-      for (const cells of rows.values()) {
+      for (const cells of deck.rows.values()) {
         cells[shown % STEPS]?.classList.remove('now');
         if (step >= 0) cells[step % STEPS].classList.add('now');
       }
       shown = step;
       if (step < 0) return;
-      played.style.width = `${((step + 1) / total) * 100}%`;
+      deck.played.style.width = `${((step + 1) / deck.total) * 100}%`;
       if (Math.floor(step / STEPS) !== bar) {
         bar = Math.floor(step / STEPS);
         drawBar();
@@ -333,8 +359,11 @@ const third = (row: number) => `${(row / 3) * 100}%`;
       if (!context || !engine) return;
       // A tab in the background gets to run only about once a second
       const ahead = document.hidden ? 1.6 : 0.2;
-      while (nextStep < total && startTime + (nextStep - startStep) * STEP < context.currentTime + ahead) {
-        engine.schedule(nextStep, startTime + (nextStep - startStep) * STEP);
+      while (
+        nextStep < deck.total &&
+        startTime + (nextStep - startStep) * deck.step < context.currentTime + ahead
+      ) {
+        engine.schedule(nextStep, startTime + (nextStep - startStep) * deck.step);
         nextStep += 1;
       }
     }
@@ -344,8 +373,8 @@ const third = (row: number) => `${(row / 3) * 100}%`;
 
     function frame() {
       if (!context || !engine) return;
-      const step = startStep + Math.floor((context.currentTime - startTime) / STEP);
-      if (step >= total) {
+      const step = startStep + Math.floor((context.currentTime - startTime) / deck.step);
+      if (step >= deck.total) {
         stop();
         seek(0);
         return;
@@ -363,8 +392,9 @@ const third = (row: number) => `${(row / 3) * 100}%`;
     }
 
     function start() {
-      if (!context || !samples) return;
-      engine = createEngine(context, samples, settings);
+      const loaded = samples.get(deck.song.id);
+      if (!context || !loaded) return;
+      engine = createEngine(context, deck.song, loaded, deck.settings);
       startStep = bar * STEPS;
       nextStep = startStep;
       startTime = context.currentTime + 0.06;
@@ -388,29 +418,48 @@ const third = (row: number) => `${(row / 3) * 100}%`;
       // Browsers let sound start only from a click
       context ??= new AudioContext({ latencyHint: 'interactive' });
       const resumed = context.resume();
+      const { song } = deck;
       try {
-        samples ??= await loadSamples(context);
+        if (!samples.has(song.id)) samples.set(song.id, await loadSamples(context, song));
         await resumed;
       } catch {
         root!.dataset.failed = '';
         return;
       }
-      if (!engine) start();
+      // Another track may have been chosen while the samples of this one were loading
+      if (!engine && deck.song === song) start();
     }
 
     function seek(to: number) {
-      bar = Math.min(song.bars - 1, Math.max(0, to));
+      bar = Math.min(deck.song.bars - 1, Math.max(0, to));
       const playing = Boolean(engine);
       if (playing) stop();
       drawStep(-1);
-      played.style.width = `${(bar / song.bars) * 100}%`;
+      deck.played.style.width = `${(bar / deck.song.bars) * 100}%`;
       drawBar();
       if (playing) start();
     }
 
+    /** Changes the track. It starts from its beginning, and goes on playing if the last one played. */
+    function select(song: Song) {
+      if (song === deck.song) return;
+      const playing = Boolean(engine);
+      if (playing) stop();
+      drawStep(-1);
+      deck.deck.hidden = true;
+      deck = decks.get(song.id)!;
+      deck.deck.hidden = false;
+      root!.dataset.song = song.id;
+      root!.querySelector('h2')!.textContent = song.title;
+      root!.querySelector('.tempo')!.textContent = `${song.bpm} BPM`;
+      playButton.querySelector('.visually-hidden')!.textContent = `Play ${song.title}`;
+      seek(0);
+      if (playing) void play();
+    }
+
     playButton.addEventListener('click', () => (engine ? stop() : void play()));
 
-    // The menu of tracks. It has one track so far.
+    // The menu of tracks
     const chosen = root.querySelector<HTMLButtonElement>('.chosen')!;
     const tracks = root.querySelector<HTMLElement>('.tracks')!;
     const options = Array.from(tracks.querySelectorAll<HTMLElement>('[role="option"]'));
@@ -423,9 +472,10 @@ const third = (row: number) => `${(row / 3) * 100}%`;
 
     function choose(option: HTMLElement) {
       for (const other of options) other.ariaSelected = String(other === option);
-      chosen.querySelector('.name')!.textContent = option.textContent;
+      chosen.querySelector('.name')!.textContent = option.textContent!.trim();
       openTracks(false);
       chosen.focus();
+      select(songs.find(({ id }) => id === option.dataset.song)!);
     }
 
     chosen.addEventListener('click', () => openTracks(chosen.ariaExpanded !== 'true'));
@@ -461,92 +511,100 @@ const third = (row: number) => `${(row / 3) * 100}%`;
     });
     document.addEventListener('visibilitychange', pump);
 
-    const barAt = (event: PointerEvent) => {
-      const box = slider.getBoundingClientRect();
-      return Math.floor(((event.clientX - box.left) / box.width) * song.bars);
-    };
-    slider.addEventListener('pointerdown', (event) => {
-      slider.setPointerCapture(event.pointerId);
-      seek(barAt(event));
-    });
-    slider.addEventListener('pointermove', (event) => {
-      if (slider.hasPointerCapture(event.pointerId) && barAt(event) !== bar) seek(barAt(event));
-    });
-    slider.addEventListener('keydown', (event) => {
-      const jumps: Record<string, number> = {
-        ArrowRight: bar + 1,
-        ArrowUp: bar + 1,
-        ArrowLeft: bar - 1,
-        ArrowDown: bar - 1,
-        PageUp: bar + 8,
-        PageDown: bar - 8,
-        Home: 0,
-        End: song.bars - 1,
+    /** The machines of a deck, when it is the one that plays */
+    const machines = (of: Deck) => (of === deck ? engine?.machines : undefined);
+
+    for (const own of decks.values()) {
+      const { slider, song, settings } = own;
+      const barAt = (event: PointerEvent) => {
+        const box = slider.getBoundingClientRect();
+        return Math.floor(((event.clientX - box.left) / box.width) * song.bars);
       };
-      if (!(event.key in jumps)) return;
-      event.preventDefault();
-      seek(jumps[event.key]);
-    });
-
-    for (const button of root.querySelectorAll<HTMLButtonElement>('.switch')) {
-      button.addEventListener('click', () => {
-        const on = button.getAttribute('aria-pressed') !== 'true';
-        button.setAttribute('aria-pressed', String(on));
-        const drum = button.dataset.drum as Drum | undefined;
-        if (drum) {
-          settings.drums[drum] = on;
-          engine?.setDrum(drum, on);
-        } else {
-          const synth = button.closest<HTMLElement>('[data-synth]')!.dataset.synth as Synth;
-          settings[synth].on = on;
-          engine?.synths[synth].set('on', on);
-        }
+      slider.addEventListener('pointerdown', (event) => {
+        slider.setPointerCapture(event.pointerId);
+        seek(barAt(event));
       });
-    }
-
-    for (const button of root.querySelectorAll<HTMLButtonElement>('.wave')) {
-      button.addEventListener('click', () => {
-        const synth = button.closest<HTMLElement>('[data-synth]')!.dataset.synth as Synth;
-        const wave = button.dataset.wave as Wave;
-        for (const other of button.parentElement!.children) {
-          other.setAttribute('aria-pressed', String(other === button));
-        }
-        settings[synth].wave = wave;
-        engine?.synths[synth].setWave(wave);
+      slider.addEventListener('pointermove', (event) => {
+        if (slider.hasPointerCapture(event.pointerId) && barAt(event) !== bar) seek(barAt(event));
       });
-    }
-
-    for (const input of root.querySelectorAll<HTMLInputElement>('.knob input')) {
-      const dial = input.parentElement!;
-      const synth = input.closest<HTMLElement>('[data-synth]')!.dataset.synth as Synth;
-      const knob = input.dataset.knob as Knob;
-
-      const turn = (value: number) => {
-        input.value = String(Math.min(100, Math.max(0, value)));
-        dial.style.setProperty('--v', String(input.valueAsNumber / 100));
-        settings[synth][knob] = input.valueAsNumber / 100;
-        engine?.synths[synth].set(knob, input.valueAsNumber / 100);
-      };
-
-      // The keyboard moves the slider inside the knob
-      input.addEventListener('input', () => turn(input.valueAsNumber));
-
-      // The mouse or a finger turns the knob by dragging up or to the right
-      let from: { x: number; y: number; value: number } | undefined;
-      dial.addEventListener('pointerdown', (event) => {
-        dial.setPointerCapture(event.pointerId);
-        from = { x: event.clientX, y: event.clientY, value: input.valueAsNumber };
-        input.focus({ preventScroll: true });
+      slider.addEventListener('keydown', (event) => {
+        const jumps: Record<string, number> = {
+          ArrowRight: bar + 1,
+          ArrowUp: bar + 1,
+          ArrowLeft: bar - 1,
+          ArrowDown: bar - 1,
+          PageUp: bar + 8,
+          PageDown: bar - 8,
+          Home: 0,
+          End: song.bars - 1,
+        };
+        if (!(event.key in jumps)) return;
         event.preventDefault();
+        seek(jumps[event.key]);
       });
-      dial.addEventListener('pointermove', (event) => {
-        if (from && dial.hasPointerCapture(event.pointerId)) {
-          turn(from.value + (event.clientX - from.x + from.y - event.clientY) * 0.7);
-        }
-      });
-      dial.addEventListener('pointerup', () => (from = undefined));
-      dial.addEventListener('pointercancel', () => (from = undefined));
-      dial.addEventListener('dblclick', () => turn(Number(input.dataset.default)));
+
+      const trackOf = (element: HTMLElement) => element.closest<HTMLElement>('[data-track]')!.dataset.track!;
+
+      for (const button of own.deck.querySelectorAll<HTMLButtonElement>('.switch')) {
+        button.addEventListener('click', () => {
+          const on = button.getAttribute('aria-pressed') !== 'true';
+          button.setAttribute('aria-pressed', String(on));
+          const track = trackOf(button);
+          const drum = button.dataset.drum;
+          if (drum) {
+            settings[track].sounds[drum] = on;
+            machines(own)?.[track].setSound?.(drum, on);
+          } else {
+            settings[track].on = on;
+            machines(own)?.[track].set('on', on);
+          }
+        });
+      }
+
+      for (const button of own.deck.querySelectorAll<HTMLButtonElement>('.wave')) {
+        button.addEventListener('click', () => {
+          const track = trackOf(button);
+          const wave = button.dataset.wave as Wave;
+          for (const other of button.parentElement!.children) {
+            other.setAttribute('aria-pressed', String(other === button));
+          }
+          settings[track].wave = wave;
+          machines(own)?.[track].setWave?.(wave);
+        });
+      }
+
+      for (const input of own.deck.querySelectorAll<HTMLInputElement>('.knob input')) {
+        const dial = input.parentElement!;
+        const track = trackOf(input);
+        const knob = input.dataset.knob as Knob;
+
+        const turn = (value: number) => {
+          input.value = String(Math.min(100, Math.max(0, value)));
+          dial.style.setProperty('--v', String(input.valueAsNumber / 100));
+          settings[track].knobs[knob] = input.valueAsNumber / 100;
+          machines(own)?.[track].set(knob, input.valueAsNumber / 100);
+        };
+
+        // The keyboard moves the slider inside the knob
+        input.addEventListener('input', () => turn(input.valueAsNumber));
+
+        // The mouse or a finger turns the knob by dragging up or to the right
+        let from: { x: number; y: number; value: number } | undefined;
+        dial.addEventListener('pointerdown', (event) => {
+          dial.setPointerCapture(event.pointerId);
+          from = { x: event.clientX, y: event.clientY, value: input.valueAsNumber };
+          input.focus({ preventScroll: true });
+          event.preventDefault();
+        });
+        dial.addEventListener('pointermove', (event) => {
+          if (from && dial.hasPointerCapture(event.pointerId)) {
+            turn(from.value + (event.clientX - from.x + from.y - event.clientY) * 0.7);
+          }
+        });
+        dial.addEventListener('pointerup', () => (from = undefined));
+        dial.addEventListener('pointercancel', () => (from = undefined));
+        dial.addEventListener('dblclick', () => turn(Number(input.dataset.default)));
+      }
     }
 
     drawBar();
@@ -763,7 +821,8 @@ const third = (row: number) => `${(row / 3) * 100}%`;
   /* Map of the song: drums, bass and lead from top to bottom */
   .song {
     position: relative;
-    height: 3.6rem;
+    /* A row for each machine of the song */
+    height: calc(var(--rows) * 1.2rem);
     margin: 0.8rem 0;
     border: 3px solid;
     cursor: pointer;
@@ -943,7 +1002,22 @@ const third = (row: number) => `${(row / 3) * 100}%`;
     background: var(--dim);
   }
 
-  .notes .accent::before {
+  /* The notes of a chord, made by the script */
+  .notes :global(b) {
+    position: absolute;
+    right: 0;
+    bottom: calc(var(--p) * (100% - 5px));
+    left: 0;
+    height: 5px;
+    background: var(--dim);
+  }
+
+  .notes .slide :global(b) {
+    left: -2px;
+  }
+
+  .notes .accent::before,
+  .notes .accent :global(b) {
     background: var(--white);
   }
 
@@ -952,7 +1026,8 @@ const third = (row: number) => `${(row / 3) * 100}%`;
     left: -2px;
   }
 
-  .notes .now::before {
+  .notes .now::before,
+  .notes .now :global(b) {
     background: var(--accent);
   }
 

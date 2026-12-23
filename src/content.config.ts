@@ -34,8 +34,8 @@ const pages = defineCollection({
         .strictObject({
           image: image(),
           alt: z.string(),
-          /** Adds the drum machine and synthesizers that play Electrostatic */
-          electrostatic: z.boolean().default(false),
+          /** Adds the drum machines and synthesizers that play our tracks */
+          player: z.boolean().default(false),
         })
         .optional(),
       /** Music and video players after the text */

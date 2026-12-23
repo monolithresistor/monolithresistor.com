@@ -24,7 +24,7 @@ color: '#4d0a10' # background of the menu, dark enough for white text
 hero: # large image at the top, instead of the title
   image: ./gigs.jpg # next to the Markdown file
   alt: What the image shows
-  electrostatic: true # adds the Electrostatic player below the image
+  player: true # adds the player of our tracks below the image
 players: # shown after the text
   - title: A video
     youtube: D946A6pNFP4 # the part after "v=" in the video's address
@@ -66,13 +66,15 @@ Use the Node version in `.node-version` (`fnm use`).
 | `npm run typecheck` | Checks types and content                                                 |
 | `npm run format`    | Formats the code                                                         |
 
-## Electrostatic player
+## Player
 
-The front page has a drum machine and two bass synthesizers that play our track Electrostatic in the browser. The drums can be switched off one by one, and both synthesizers have knobs for the filter, distortion and echo.
+The front page has a player that plays our tracks in the browser with drum machines and synthesizers. A menu chooses the track. The drums can be switched off one by one, and every instrument has its own knobs.
 
-- **Notes:** `src/data/electrostatic.json` has the drum hits and the notes, accents and slides of the bass and lead for every bar, and how far the filters are open. They were worked out from the multitrack recording by a program, so some notes of the lead can differ from the original.
-- **Drum sounds:** `public/electrostatic` has one sample of each drum, cut from the drum track.
-- **Sound:** `src/scripts/electrostatic.ts` builds the machines with the Web Audio API of the browser. The loudness and the filters of the synthesizers are at the top of the file.
-- **Looks:** `src/components/Machine.astro`.
+- **Tracks:** each track is one file in `src/data`, such as `src/data/europa.json`. It lists the machines of the track, and for every bar the drum hits, the notes or chords of each instrument, and how far its filter is open. The notes were worked out from the multitrack recordings by a program, so some of them can differ from the original.
+- **Drum sounds:** `public/<track>` has one sample of each drum, cut from the drum track.
+- **Sound:** `src/scripts/player.ts` builds the machines with the Web Audio API of the browser. It has five kinds of instrument: `tb303`, `bass`, `lead`, `piano` and `strings`. Each machine in a track file names its kind, and sets its loudness, its filter and where its knobs are at first.
+- **Looks:** `src/components/Machine.astro` draws the panels from the track files.
 
-The multitrack recordings themselves (`electrostatic-*.wav`) are not part of the site and Git ignores them.
+To add a track, add its file to `src/data` and its samples to `public`, and list it in `songs` in `src/scripts/player.ts`.
+
+The multitrack recordings themselves (the `.wav` files in the root folder) are not part of the site and Git ignores them.
