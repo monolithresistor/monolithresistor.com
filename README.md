@@ -77,4 +77,4 @@ The front page has a player that plays our tracks in the browser with drum machi
 
 To add a track, add its file to `src/data` and its samples to `public`, and list it in `songs` in `src/scripts/player.ts`.
 
-The multitrack recordings themselves (the `.wav` files in the root folder) are not part of the site and Git ignores them.
+The multitrack recordings themselves are not part of the site. They are kept in the `work` folder, which Git ignores.

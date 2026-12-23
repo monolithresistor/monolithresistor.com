@@ -6,6 +6,5 @@ dist/
 test-results/
 playwright-report/
 
-# Multitrack recordings, from which the players are made, and finished tracks
-/*.wav
-/*.mp3
+# Working files: the multitrack recordings, from which the players are made, and finished tracks
+/work/
