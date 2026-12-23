@@ -1,0 +1,87 @@
+---
+// A page title as ANSI graphics, like in the text files of old bulletin boards.
+// It is drawn as SVG, because block characters rarely line up in the fonts of phones.
+import figlet from 'figlet';
+import font from 'figlet/importable-fonts/ANSI Shadow.js';
+
+interface Props {
+  title: string;
+}
+
+const { title } = Astro.props;
+figlet.parseFont('ANSI Shadow', font);
+
+// Characters are 8 x 16 pixels, as on a VGA display
+const blocks: Record<string, string> = { '█': 'v16h8v-16z', '▀': 'v8h8v-8z', '▄': 'm0 8v8h8v-8z' };
+const lines: Record<string, string> = {
+  '║': 'm2.5 0v16m3-16v16',
+  '═': 'm0 6.5h8m-8 3h8',
+  '╗': 'm0 6.5h5.5v9.5m-5.5-6.5h2.5v6.5',
+  '╔': 'm8 6.5h-5.5v9.5m5.5-6.5h-2.5v6.5',
+  '╝': 'm0 9.5h5.5v-9.5m-5.5 6.5h2.5v-6.5',
+  '╚': 'm8 9.5h-5.5v-9.5m5.5 6.5h-2.5v-6.5',
+};
+
+// The font has no other letters. Titles with them are shown as text.
+const drawable = /^[\w !?&.,:'-]+$/.test(title);
+const words = title.split(' ').map((word) => {
+  const rows = figlet
+    .textSync(word.toUpperCase(), { font: 'ANSI Shadow' })
+    .split('\n')
+    .filter((row) => row.trim());
+  const draw = (shapes: Record<string, string>) =>
+    rows
+      .flatMap((row, y) =>
+        Array.from(row, (character, x) =>
+          shapes[character] ? `M${x * 8} ${y * 16}${shapes[character]}` : ''
+        )
+      )
+      .join('');
+  return {
+    columns: Math.max(...rows.map((row) => row.trimEnd().length)),
+    rows: rows.length,
+    blocks: draw(blocks),
+    lines: draw(lines),
+  };
+});
+---
+
+{drawable ? (
+  <h1 class="ansi">
+    <span class="visually-hidden">{title}</span>
+    {words.map(({ columns, rows, blocks, lines }) => (
+      <svg viewBox={`0 0 ${columns * 8} ${rows * 16}`} style={`--columns: ${columns}`} aria-hidden="true">
+        <path class="lines" d={lines} />
+        <path class="blocks" d={blocks} />
+      </svg>
+    ))}
+  </h1>
+) : (
+  <h1>{title}</h1>
+)}
+
+<style>
+  .ansi {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 2rem;
+    margin-bottom: 2rem;
+  }
+
+  svg {
+    width: calc(var(--columns) * clamp(5.5px, 1.2cqi, 18px));
+    max-width: 100%;
+  }
+
+  .blocks {
+    fill: var(--white);
+    /* No gaps between the blocks */
+    shape-rendering: crispEdges;
+  }
+
+  .lines {
+    fill: none;
+    stroke: color-mix(in oklab, var(--menu-color, var(--grey)), #fff 45%);
+    stroke-width: 1.2;
+  }
+</style>

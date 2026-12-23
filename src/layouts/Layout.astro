@@ -1,8 +1,8 @@
 ---
-import '@fontsource/anton/latin-400.css';
+import '@fontsource/jersey-10/latin-400.css';
 import '@fontsource/vt323/latin-400.css';
 import '../styles/global.css';
-import headingFont from '@fontsource/anton/files/anton-latin-400-normal.woff2?url';
+import headingFont from '@fontsource/jersey-10/files/jersey-10-latin-400-normal.woff2?url';
 import textFont from '@fontsource/vt323/files/vt323-latin-400-normal.woff2?url';
 import type { ImageMetadata } from 'astro';
 import { getImage } from 'astro:assets';
@@ -65,20 +65,6 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site);
     <link rel="preload" href={textFont} as="font" type="font/woff2" crossorigin />
   </head>
   <body style={color && `--menu-color: ${color}`}>
-    {/* Uneven edges, as if printed and photocopied. Used in the styles as filter: url(#worn) or url(#rough) */}
-    <svg width="0" height="0" class="filters" aria-hidden="true">
-      <filter id="rough" x="-2%" y="-10%" width="104%" height="120%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.06" numOctaves="4" seed="7" result="noise" />
-        <feDisplacementMap in="SourceGraphic" in2="noise" scale="6" />
-      </filter>
-      <filter id="worn" x="-2%" y="-5%" width="104%" height="110%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="4" seed="7" result="noise" />
-        <feDisplacementMap in="SourceGraphic" in2="noise" scale="6" result="edges" />
-        <feTurbulence type="fractalNoise" baseFrequency="0.05 0.09" numOctaves="5" seed="4" />
-        <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -22 14.4" result="wear" />
-        <feComposite in="edges" in2="wear" operator="in" />
-      </filter>
-    </svg>
     <Header />
     <main>
       <slot />

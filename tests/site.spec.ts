@@ -165,6 +165,23 @@ test.describe('site', () => {
     expect((await footer.boundingBox())!.y).toBeGreaterThanOrEqual(main.y + main.height - 1);
   });
 
+  for (const { path, data } of pages.filter(({ data }) => !data.hero)) {
+    test(`title of ${path} is drawn as ANSI graphics`, async ({ page }) => {
+      for (const width of [320, 375, 1280]) {
+        await page.setViewportSize({ width, height: 700 });
+        await page.goto(path);
+        await expect(page.getByRole('heading', { level: 1, name: data.title })).toHaveCount(1);
+        const words = page.locator('h1 svg');
+        await expect(words).toHaveCount(data.title.split(' ').length);
+        for (const word of await words.all()) {
+          const box = (await word.boundingBox())!;
+          expect(box.width).toBeGreaterThan(100);
+          expect(box.x + box.width).toBeLessThanOrEqual(width);
+        }
+      }
+    });
+  }
+
   test('menu shows static under the mouse', async ({ page }) => {
     await page.goto('/');
     const canvas = page.locator('header canvas');
@@ -203,7 +220,7 @@ test.describe('site', () => {
         .filter((font) => font.status === 'loaded')
         .map((font) => font.family.replace(/["']/g, ''));
     });
-    expect(loaded).toEqual(expect.arrayContaining(['Anton', 'VT323']));
+    expect(loaded).toEqual(expect.arrayContaining(['Jersey 10', 'VT323']));
     expect(thirdParty).toEqual([]);
   });
 });
@@ -350,15 +367,20 @@ test.describe('layout', () => {
         await page.evaluate(() => document.fonts.ready);
         expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(width);
         // Text must not run over the edge, where it would be cut off
-        const cutOff = await page.locator('h1:not(.visually-hidden), h2, h3, p, nav a').evaluateAll((els) =>
-          els
-            .filter((el) => {
-              const range = document.createRange();
-              range.selectNodeContents(el);
-              return range.getBoundingClientRect().right > window.innerWidth;
-            })
-            .map((el) => el.textContent)
-        );
+        const cutOff = await page
+          .locator('h1:not(.visually-hidden, .ansi), h1 svg, h2, h3, p, nav a')
+          .evaluateAll((els) =>
+            els
+              .filter((el) => {
+                if (el instanceof SVGElement) {
+                  return el.getBoundingClientRect().right > window.innerWidth;
+                }
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                return range.getBoundingClientRect().right > window.innerWidth;
+              })
+              .map((el) => el.textContent)
+          );
         expect(cutOff, path).toEqual([]);
         if (data.hero) {
           const box = (await page.getByAltText(data.hero.alt).boundingBox())!;

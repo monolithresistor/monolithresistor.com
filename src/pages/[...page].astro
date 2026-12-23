@@ -1,6 +1,7 @@
 ---
 // Every Markdown file in src/content/pages becomes a page: contact.md is /contact/
 import { getCollection, render } from 'astro:content';
+import AnsiTitle from '../components/AnsiTitle.astro';
 import ContactForm from '../components/ContactForm.astro';
 import Gallery from '../components/Gallery.astro';
 import Hero from '../components/Hero.astro';
@@ -23,7 +24,7 @@ const { Content } = await render(page);
 <Layout title={title} description={description} color={color} image={hero?.image} hidden={hidden}>
   {hero && <Hero title={title} hero={hero} />}
   <div class="wrapper text">
-    {!hero && <h1>{title}</h1>}
+    {!hero && <AnsiTitle title={title} />}
     <Content />
     {contactForm && <ContactForm />}
   </div>

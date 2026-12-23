@@ -3,7 +3,7 @@
   --white: #f2f2ee;
 
   --font-text: 'VT323', 'Courier New', monospace;
-  --font-heading: 'Anton', Impact, sans-serif;
+  --font-heading: 'Jersey 10', Impact, sans-serif;
 
   --grey: #1c1c1c;
 
@@ -103,10 +103,6 @@ main > .wrapper:first-child {
   }
 }
 
-.filters {
-  position: absolute;
-}
-
 /* For search engines and screen readers */
 .visually-hidden {
   position: absolute;
@@ -129,27 +125,21 @@ h2,
 h3 {
   font-family: var(--font-heading);
   font-weight: 400;
-  line-height: 1.1;
+  line-height: 0.85;
   text-transform: uppercase;
 }
 
 h1 {
   margin: 0 0 0.25em;
-  font-size: clamp(72px, 19cqi, 270px);
-  line-height: 1;
-  filter: url(#rough);
-}
-
-/* The wear needs large letters to stay readable */
-@media (min-width: 48em) {
-  h1 {
-    filter: url(#worn);
-  }
+  font-size: clamp(96px, 24cqi, 340px);
+  line-height: 0.8;
+  /* A hard shadow in the colour of the page, one pixel of the letters wide */
+  text-shadow: 0.05em 0.05em var(--menu-color, var(--grey));
 }
 
 h2 {
   margin: 2.5rem 0 1rem;
-  font-size: clamp(29px, 4cqi, 58px);
+  font-size: clamp(38px, 5cqi, 72px);
 }
 
 p {
