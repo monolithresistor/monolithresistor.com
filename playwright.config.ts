@@ -10,13 +10,13 @@ export default defineConfig({
   reporter: 'list',
   use: {
     ...devices['Desktop Chrome'],
-    baseURL: externalUrl || 'http://localhost:9000',
+    baseURL: externalUrl || 'http://localhost:4321',
   },
   webServer: externalUrl
     ? undefined
     : {
-        command: 'npm run serve',
-        url: 'http://localhost:9000',
+        command: 'npm run preview',
+        url: 'http://localhost:4321',
         reuseExistingServer: !process.env.CI,
       },
 });

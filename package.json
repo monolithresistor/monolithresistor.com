@@ -2,15 +2,14 @@
   "name": "monolithresistor.com",
   "version": "0.0.1",
   "private": true,
+  "type": "module",
   "description": "Monolith Resistor website",
   "scripts": {
-    "clean": "gatsby clean",
-    "build": "gatsby build",
-    "develop": "gatsby develop",
-    "serve": "gatsby serve",
-    "start": "npm run build && npm run serve",
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "astro check",
     "test": "playwright test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -22,42 +21,35 @@
   },
   "license": "MIT",
   "engines": {
-    "node": ">=24 <26"
-  },
-  "dependencies": {
-    "@fontsource/francois-one": "^5.3.1",
-    "@fontsource/ubuntu-condensed": "^5.3.1",
-    "@fontsource/ubuntu-mono": "^5.3.1",
-    "@prismicio/client": "^7.24.0",
-    "@prismicio/react": "^3.6.0",
-    "babel-plugin-styled-components": "^2.4.0",
-    "gatsby": "^5.16.2",
-    "gatsby-adapter-netlify": "^1.4.1",
-    "gatsby-plugin-manifest": "^5.17.0",
-    "gatsby-plugin-styled-components": "^6.16.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "styled-components": "^6.7.0",
-    "styled-normalize": "^8.1.1"
-  },
-  "devDependencies": {
-    "@playwright/test": "^1.66.1",
-    "@types/node": "^24.19.5",
-    "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0",
-    "eslint": "^10.17.0",
-    "eslint-plugin-react-hooks": "^7.1.1",
-    "husky": "^9.1.7",
-    "lint-staged": "^17.7.1",
-    "prettier": "^3.10.3",
-    "typescript": "^6.0.3",
-    "typescript-eslint": "^8.77.0"
+    "node": ">=24"
   },
   "lint-staged": {
-    "*.{ts,tsx,mjs}": [
+    "*.{ts,mjs,astro}": [
       "eslint --fix",
       "prettier --write"
     ],
     "*.{json,md,yml,html,css}": "prettier --write"
+  },
+  "dependencies": {
+    "@astrojs/markdown-satteri": "^0.5.1",
+    "@fontsource/francois-one": "^5.3.1",
+    "@fontsource/ubuntu-condensed": "^5.3.1",
+    "@fontsource/ubuntu-mono": "^5.3.1",
+    "astro": "^7.5.3",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.19.5",
+    "eslint": "^10.17.0",
+    "eslint-plugin-astro": "^3.2.3",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.1",
+    "prettier": "^3.10.3",
+    "prettier-plugin-astro": "^1.1.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "yaml": "^2.9.1"
   }
 }

@@ -1,0 +1,61 @@
+---
+import { getCollection } from 'astro:content';
+import Logo from './Logo.astro';
+
+const menu = (await getCollection('pages'))
+  .flatMap(({ id, data }) => (data.menu ? [{ href: `/${id}/`, ...data.menu }] : []))
+  .sort((a, b) => a.order - b.order);
+---
+
+<header>
+  <div class="wrapper">
+    <a href="/">
+      <Logo />
+    </a>
+    <nav aria-label="Main">
+      {menu.map(({ href, label }) => (
+        <a href={href} aria-current={Astro.url.pathname === href ? 'page' : undefined}>
+          {label}
+        </a>
+      ))}
+    </nav>
+  </div>
+  <div class="dashes"></div>
+</header>
+
+<style>
+  header {
+    background-color: var(--main);
+  }
+
+  .wrapper {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: 1.5rem;
+  }
+
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+  }
+
+  nav a {
+    font-family: var(--font-heading);
+    font-size: 1.25rem;
+    color: var(--background);
+    text-decoration: none;
+  }
+
+  nav a:hover,
+  nav a[aria-current] {
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+  }
+
+  .dashes {
+    color: var(--background);
+  }
+</style>

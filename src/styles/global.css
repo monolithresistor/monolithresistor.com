@@ -1,0 +1,99 @@
+:root {
+  --text: #001514;
+  --background: #fbfffe;
+  --main: #3b28cc;
+  --accent-light: #f5b841;
+  --accent-dark: #6b0504;
+  --shadow: rgba(0, 0, 0, 0.75);
+
+  --font-text: 'Ubuntu Condensed', sans-serif;
+  --font-heading: 'Francois One', sans-serif;
+  --font-code: 'Ubuntu Mono', monospace;
+
+  --max-width: 1440px;
+  --padding: 8px;
+  --dash: 4px;
+
+  font-family: var(--font-text);
+  font-size: 12px;
+  line-height: 1.15;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Breakpoints: 480px, 768px and 992px */
+@media (min-width: 30em) {
+  :root {
+    --padding: 10px;
+    --dash: 6px;
+    font-size: 15px;
+  }
+}
+
+@media (min-width: 48em) {
+  :root {
+    --padding: 14px;
+    font-size: 18px;
+  }
+}
+
+@media (min-width: 62em) {
+  :root {
+    --padding: 25px;
+    --dash: 10px;
+    font-size: 24px;
+  }
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  color: var(--text);
+  background-color: var(--background);
+}
+
+code,
+pre {
+  font-family: var(--font-code);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-heading);
+  color: var(--accent-dark);
+}
+
+h1 {
+  font-size: 2em;
+  margin: 0.67em 0;
+}
+
+a {
+  color: var(--accent-dark);
+  transition: opacity 0.25s ease-in-out;
+}
+
+a:hover {
+  opacity: 0.75;
+}
+
+.wrapper {
+  width: 100%;
+  max-width: var(--max-width);
+  margin: 0 auto;
+  padding: var(--padding);
+}
+
+.dashes {
+  border: var(--dash) dashed;
+}
