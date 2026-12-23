@@ -144,6 +144,8 @@ export interface MonoTrack extends Instrument {
 export interface PolyTrack extends Instrument {
   kind: 'poly';
   voice: 'sampler' | 'strings' | 'organ' | 'vox';
+  /** How late the odd steps are played, as a part of a step: 0.5 is halfway to the next one */
+  swing?: number;
   /**
    * A loop of this many bars that the sampler plays from public/<song>/<file>.flac. Its first
    * bar is bar `from` of the song. The chords are then only shown, and open the filter.
@@ -773,6 +775,8 @@ function createPoly(
         if (track.sample && pattern.c.some(Boolean)) playLoop(bar, time);
       }
       if (!pattern.c[index]) return;
+      // The odd steps of a track that swings come late
+      if (index % 2) time += (track.swing ?? 0) * step;
 
       if (track.sample) {
         // Every chord opens the filter as far as the envelope knob says
