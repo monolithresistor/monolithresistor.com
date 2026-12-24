@@ -145,6 +145,31 @@ test.describe('site', () => {
     expect(errors).toEqual([]);
   });
 
+  test('front page image itself shows if the browser loses the WebGL context', async ({ page }) => {
+    // Counts the pictures that the effect draws
+    await page.addInitScript(() => {
+      const { drawArrays } = WebGLRenderingContext.prototype;
+      WebGLRenderingContext.prototype.drawArrays = function (...args) {
+        document.documentElement.dataset.drawn = String(
+          Number(document.documentElement.dataset.drawn ?? 0) + 1
+        );
+        drawArrays.apply(this, args);
+      };
+    });
+    await page.goto('/');
+    const html = page.locator('html');
+    const canvas = page.locator('.screen canvas');
+    await expect(html).toHaveAttribute('data-drawn', /./);
+    await canvas.evaluate((el: HTMLCanvasElement) =>
+      el.getContext('webgl')!.getExtension('WEBGL_lose_context')!.loseContext()
+    );
+    await expect(canvas).toBeHidden();
+    await expect(page.locator('.screen img')).toBeVisible();
+    const drawn = await html.getAttribute('data-drawn');
+    await page.waitForTimeout(300);
+    await expect(html).toHaveAttribute('data-drawn', drawn!);
+  });
+
   test('front page image shows the faces in turn on a phone', async ({ page }) => {
     const canvas = page.locator('.screen canvas');
     // All three faces fit a wide screen
