@@ -489,6 +489,65 @@ test.describe('Player', () => {
     expect(errors).toEqual([]);
   });
 
+  test('shows that the song has stopped when the browser suspends the sound', async ({ page }) => {
+    // Keeps the context of the player, so that the test can suspend it as a phone call does
+    await page.addInitScript(() => {
+      window.AudioContext = class extends AudioContext {
+        constructor(options?: AudioContextOptions) {
+          super(options);
+          Object.assign(window, { sound: this });
+        }
+      };
+    });
+    await page.reload();
+    const sound = (to: 'suspend' | 'resume') =>
+      page.evaluate((name) => (window as unknown as { sound: AudioContext }).sound[name](), to);
+    const machine = page.locator('.machine');
+    const play = machine.locator('.play');
+    const stopped = async () => {
+      await expect(machine).not.toHaveAttribute('data-playing');
+      await expect(machine).not.toHaveAttribute('data-loading');
+      await expect(play).toHaveAttribute('aria-pressed', 'false');
+    };
+    await play.click();
+    await expect(machine).toHaveAttribute('data-playing', '');
+
+    // One press brings the sound back, from the bar that was chosen meanwhile
+    await sound('suspend');
+    await stopped();
+    await machine.getByRole('slider', { name: 'Position in the song' }).focus();
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowLeft');
+    await stopped();
+    await play.click();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    await expect(play).toHaveAttribute('aria-pressed', 'true');
+    await expect(machine.locator('output')).toHaveText(`${last}/${last}`, { timeout: 8000 });
+
+    // The song goes on by itself when the browser gives the sound back, also as another track
+    await sound('suspend');
+    await stopped();
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Europa' }).click();
+    await stopped();
+    await sound('resume');
+    await expect(machine).toHaveAttribute('data-playing', '');
+    await expect(machine.locator('[data-deck="europa"] .now')).toHaveCount(10);
+
+    // Or when the page is seen again
+    await sound('suspend');
+    await stopped();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(machine).toHaveAttribute('data-playing', '');
+
+    // A song that was stopped stays so
+    await play.click();
+    await sound('suspend');
+    await sound('resume');
+    await page.waitForTimeout(300);
+    await stopped();
+  });
+
   test('master bus has a compressor, a tape and a noise reduction for every track', async ({ page }) => {
     await page.goto('/');
     const master = page.locator('.machine').getByRole('group', { name: 'Master' });

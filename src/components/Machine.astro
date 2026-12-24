@@ -375,6 +375,8 @@ const decks = songs.map((song) => {
     let engine: Engine | undefined;
     // Whether the song should play. The engine is made only when the samples have loaded.
     let wanted = false;
+    // The browser took the sound away from the song, as an iPhone does for a phone call
+    let interrupted = false;
     // The deck whose map is dragged. The song is silent meanwhile.
     let held: Deck | undefined;
     let timer = 0;
@@ -722,10 +724,12 @@ const decks = songs.map((song) => {
       });
     }
 
+    /** A song that the browser has interrupted looks stopped, so that a press brings it back */
     function showState() {
+      const on = wanted && !interrupted;
       root!.toggleAttribute('data-playing', Boolean(engine));
-      root!.toggleAttribute('data-loading', wanted && !engine && held !== deck);
-      playButton.setAttribute('aria-pressed', String(wanted));
+      root!.toggleAttribute('data-loading', on && !engine && held !== deck);
+      playButton.setAttribute('aria-pressed', String(on));
     }
 
     function start() {
@@ -771,8 +775,22 @@ const decks = songs.map((song) => {
 
     /** Starts the song if it should play and nothing keeps it silent */
     function proceed() {
-      if (wanted && !engine && held !== deck) start();
+      if (wanted && !interrupted && !engine && held !== deck) start();
       showState();
+    }
+
+    /** Follows the browser when it takes the sound away and gives it back */
+    function follow() {
+      // Safari has a state of its own for this, so anything else than running counts
+      if (context!.state !== 'running') {
+        interrupted = wanted;
+        if (engine) silence();
+        showState();
+      } else if (interrupted) {
+        interrupted = false;
+        // Another track may have been chosen meanwhile, so its samples may have to load
+        if (wanted) void play();
+      }
     }
 
     function load(context: AudioContext, song: Song) {
@@ -788,6 +806,7 @@ const decks = songs.map((song) => {
 
     async function play() {
       wanted = true;
+      interrupted = false;
       delete root!.dataset.failed;
       showState();
       // An iPhone takes the sound of a page for a ringtone, and its silent switch mutes it.
@@ -797,7 +816,10 @@ const decks = songs.map((song) => {
       const { song } = deck;
       try {
         // Browsers let sound start only from a click, and one without Web Audio fails here
-        context ??= new AudioContext({ latencyHint: 'interactive' });
+        if (!context) {
+          context = new AudioContext({ latencyHint: 'interactive' });
+          context.addEventListener('statechange', follow);
+        }
         await Promise.all([load(context, song), context.resume()]);
       } catch {
         // Nobody waits for a track that was stopped or changed while it was loading
@@ -833,10 +855,10 @@ const decks = songs.map((song) => {
       showTempo();
       playButton.querySelector('.visually-hidden')!.textContent = `Play ${song.title}`;
       seek(0);
-      if (wanted) void play();
+      if (wanted && !interrupted) void play();
     }
 
-    playButton.addEventListener('click', () => (wanted ? stop() : void play()));
+    playButton.addEventListener('click', () => (wanted && !interrupted ? stop() : void play()));
 
     // The tempo, which can be changed in a song that has a slowest and a fastest tempo
     const tempo = root.querySelector<HTMLElement>('.tempo')!;
@@ -942,7 +964,11 @@ const decks = songs.map((song) => {
     chosen.parentElement!.addEventListener('focusout', (event) => {
       if (!chosen.parentElement!.contains(event.relatedTarget as Node | null)) openTracks(false);
     });
-    document.addEventListener('visibilitychange', pump);
+    document.addEventListener('visibilitychange', () => {
+      pump();
+      // The browser may not give the sound back by itself. If it refuses, the button still does.
+      if (interrupted && !document.hidden) context?.resume().catch(() => {});
+    });
 
     /** The machines of a deck, when it is the one that plays */
     const machines = (of: Deck) => (of === deck ? engine?.machines : undefined);
