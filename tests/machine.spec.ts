@@ -457,6 +457,38 @@ test.describe('Player', () => {
     await expect(machine.locator('output')).toHaveText(middle);
   });
 
+  test('tells that the sound did not start until it does', async ({ page }) => {
+    const machine = page.locator('.machine');
+    const play = machine.locator('.play');
+    const message = () =>
+      machine.locator('.about').evaluate((about) => getComputedStyle(about, '::after').content);
+    await page.route('**/electrostatic/bd.wav', (route) => route.abort());
+    await play.click();
+    await expect(machine).toHaveAttribute('data-failed', '');
+    await expect(machine).not.toHaveAttribute('data-loading');
+    await expect(play).toHaveAttribute('aria-pressed', 'false');
+    expect(await message()).toContain('Sound did not start');
+
+    // The next press loads the samples again
+    await page.unroute('**/electrostatic/bd.wav');
+    await play.click();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    await expect(machine).not.toHaveAttribute('data-failed');
+    expect(await message()).not.toContain('Sound did not start');
+  });
+
+  test('tells that the sound did not start in a browser without Web Audio', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.addInitScript(() => Reflect.deleteProperty(window, 'AudioContext'));
+    await page.reload();
+    const machine = page.locator('.machine');
+    await machine.locator('.play').click();
+    await expect(machine).toHaveAttribute('data-failed', '');
+    await expect(machine.locator('.play')).toHaveAttribute('aria-pressed', 'false');
+    expect(errors).toEqual([]);
+  });
+
   test('master bus has a compressor, a tape and a noise reduction for every track', async ({ page }) => {
     await page.goto('/');
     const master = page.locator('.machine').getByRole('group', { name: 'Master' });

@@ -788,15 +788,16 @@ const decks = songs.map((song) => {
 
     async function play() {
       wanted = true;
+      delete root!.dataset.failed;
       showState();
       // An iPhone takes the sound of a page for a ringtone, and its silent switch mutes it.
       // A session of the playback type is music, which the switch leaves alone.
       const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
       if (session) session.type = 'playback';
-      // Browsers let sound start only from a click
-      context ??= new AudioContext({ latencyHint: 'interactive' });
       const { song } = deck;
       try {
+        // Browsers let sound start only from a click, and one without Web Audio fails here
+        context ??= new AudioContext({ latencyHint: 'interactive' });
         await Promise.all([load(context, song), context.resume()]);
       } catch {
         // Nobody waits for a track that was stopped or changed while it was loading
@@ -1408,7 +1409,7 @@ const decks = songs.map((song) => {
   }
 
   [data-failed] .about::after {
-    content: ' Sound did not start in this browser.';
+    content: ' Sound did not start. Check your connection, or try another browser.';
     color: var(--white);
   }
 
