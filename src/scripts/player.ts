@@ -32,11 +32,7 @@ export const SOUNDS = {
       hollow: 'Hollow',
     },
   },
-  strings: {
-    label: 'Sound',
-    group: 'Sound',
-    options: { analog: 'Analog', pulse: 'Pulse', choir: 'Choir', sweep: 'Sweep' },
-  },
+  strings: { label: 'Sound', group: 'Sound', options: { analog: 'Analog', pulse: 'Pulse', choir: 'Choir' } },
   sampler: { label: 'Sound', group: 'Sound', options: { house: 'House' } },
   organ: {
     label: 'Sound',
@@ -422,7 +418,6 @@ const LEVELS: Partial<Record<Wave, number>> = {
   reso: 0.96,
   pulse: 1.64,
   choir: 1.91,
-  sweep: 1,
   octave: 0.5,
 };
 
@@ -856,16 +851,6 @@ function createPoly(
   duck.connect(strip.input);
   const kicks = song.tracks.find((other): other is DrumTrack => other.kind === 'drums');
   voices.connect(duck);
-  // The sweep: a filter that sings, and opens and closes slowly, once in two bars
-  const swept = new GainNode(context, { gain: 0 });
-  const sweeper = new BiquadFilterNode(context, { type: 'lowpass', frequency: 900, Q: 12 });
-  const turning = new OscillatorNode(context, { frequency: 1 / (step * STEPS * 2) });
-  const reach = new GainNode(context, { gain: 1900 });
-  turning.connect(reach).connect(sweeper.detune);
-  turning.start();
-  lfos.push(turning);
-  mix.connect(sweeper).connect(swept).connect(duck);
-  wet.connect(sweeper);
   const plain = new GainNode(context);
   mix.connect(plain);
   wet.connect(plain);
@@ -887,12 +872,10 @@ function createPoly(
   function voice(wave: Wave, time: number) {
     sound = wave;
     const choir = wave === 'choir';
-    const sweep = wave === 'sweep';
-    plain.gain.setTargetAtTime(choir || sweep ? 0 : 1, time, 0.015);
+    plain.gain.setTargetAtTime(choir ? 0 : 1, time, 0.015);
     voices.gain.setTargetAtTime(choir ? (LEVELS.choir ?? 1) : 0, time, 0.015);
-    swept.gain.setTargetAtTime(sweep ? (LEVELS.sweep ?? 1) : 0, time, 0.015);
-    // The filter is opened for the choir and the sweep, which would be too dark behind it
-    strip.tilt(choir ? 3600 : sweep ? 3000 : 0);
+    // The filter is opened for the choir, which would be too dark behind it
+    strip.tilt(choir ? 3600 : 0);
   }
   voice(sound, 0);
 
@@ -1214,11 +1197,12 @@ function createDrums(
 
 /** Builds the machines of a song into an audio context. They play the steps given to schedule(). */
 /** The stages of the master bus, which every track plays through */
-export const MASTERING = { comp: 'Comp', tape: 'Tape' } as const;
+export const MASTERING = { comp: 'Comp', tape: 'Tape', dolby: 'Dolby' } as const;
 export type Mastering = Record<keyof typeof MASTERING, boolean>;
 
 const TAPE = { push: 1.4, level: 0.9 };
 const COMP_LEVEL = 0.88;
+const DOLBY = { split: 1800, level: 1, roll: -1.5 };
 const tapeCurve = new Float32Array(2049).map((_, index) => Math.tanh((index / 1024 - 1) * 1.6) / 1.6);
 
 export function createEngine(
@@ -1226,9 +1210,10 @@ export function createEngine(
   song: Song,
   samples: Samples,
   settings: Settings = defaults(song),
-  mastering: Mastering = { comp: false, tape: false }
+  mastering: Mastering = { comp: false, tape: false, dolby: false }
 ) {
-  // The master bus: every machine plays into the tape, the tape into the compressor and that into the limiter.
+  // The master bus: every machine plays into the noise reduction, that into the tape, the tape into the
+  // compressor and that into the limiter.
   // A stage that is switched off lets the sound past it untouched.
   const bus = new GainNode(context, { gain: song.gain ?? 1 });
   const limiter = new DynamicsCompressorNode(context, {
@@ -1270,6 +1255,25 @@ export function createEngine(
   const compOut = new GainNode(context, { gain: COMP_LEVEL });
   comp.connect(compOut);
 
+  // Noise reduction of a cassette deck: the top of the sound is pressed together on its own, which
+  // lifts its quiet parts and holds its loud ones, and the bottom goes past untouched
+  const dolbyIn = new GainNode(context);
+  const top = new BiquadFilterNode(context, { type: 'highpass', frequency: DOLBY.split, Q: -3.01 });
+  const under = new GainNode(context, { gain: -1 });
+  const press = new DynamicsCompressorNode(context, {
+    threshold: -42,
+    knee: 12,
+    ratio: 2.5,
+    attack: 0.003,
+    release: 0.1,
+  });
+  const pressed = new GainNode(context, { gain: DOLBY.level });
+  const hiss = new BiquadFilterNode(context, { type: 'highshelf', frequency: 10000, gain: DOLBY.roll });
+  // The bottom is the sound without its top
+  dolbyIn.connect(hiss);
+  dolbyIn.connect(top).connect(under).connect(hiss);
+  top.connect(press).connect(pressed).connect(hiss);
+
   /** A stage with a way past it, and the switch between the two */
   function stage(input: AudioNode, first: AudioNode, last: AudioNode, output: AudioNode, on: boolean) {
     const wet = new GainNode(context, { gain: on ? 1 : 0 });
@@ -1282,9 +1286,11 @@ export function createEngine(
       dry.gain.setTargetAtTime(to ? 0 : 1, context.currentTime, 0.01);
     };
   }
+  const reduced = new GainNode(context);
   const taped = new GainNode(context);
   const switches = {
-    tape: stage(bus, tapeIn, tapeOut, taped, mastering.tape),
+    dolby: stage(bus, dolbyIn, hiss, reduced, mastering.dolby),
+    tape: stage(reduced, tapeIn, tapeOut, taped, mastering.tape),
     comp: stage(taped, comp, compOut, limiter, mastering.comp),
   };
 

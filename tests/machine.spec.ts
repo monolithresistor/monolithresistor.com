@@ -252,10 +252,10 @@ test.describe('Player', () => {
     await expect(position).toHaveText(`${String(Math.floor(song.bars / 2) + 1).padStart(3, '0')}/${last}`);
   });
 
-  test('master bus has a compressor and a tape for every track', async ({ page }) => {
+  test('master bus has a compressor, a tape and a noise reduction for every track', async ({ page }) => {
     await page.goto('/');
     const master = page.locator('.machine').getByRole('group', { name: 'Master' });
-    await expect(master.getByRole('button')).toHaveText(['Comp', 'Tape']);
+    await expect(master.getByRole('button')).toHaveText(['Comp', 'Tape', 'Dolby']);
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
 
@@ -266,6 +266,8 @@ test.describe('Player', () => {
     await expect(page.locator('.machine .play')).toHaveAttribute('aria-pressed', 'true');
     await master.getByRole('button', { name: 'Comp' }).click();
     await master.getByRole('button', { name: 'Tape' }).click();
+    await master.getByRole('button', { name: 'Dolby' }).click();
+    await expect(master.getByRole('button', { name: 'Dolby' })).toHaveAttribute('aria-pressed', 'true');
     await expect(master.getByRole('button', { name: 'Comp' })).toHaveAttribute('aria-pressed', 'true');
     await expect(master.getByRole('button', { name: 'Tape' })).toHaveAttribute('aria-pressed', 'false');
 
@@ -480,7 +482,6 @@ test.describe('Player', () => {
       /Drums/,
       /Synth\s+Bass/,
       /TB-303\s+Lead/,
-      /Synth\s+Pad/,
       /C-64\s+Chords/,
       /JP-8000\s+Lead/,
     ]);
