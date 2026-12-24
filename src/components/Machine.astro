@@ -4,6 +4,8 @@
 import {
   KNOB_NAMES,
   MASTERING,
+  MIX,
+  MIX_KNOBS,
   SOUNDS,
   STEPS,
   type Wave,
@@ -90,13 +92,19 @@ const decks = songs.map((song) => {
         <output aria-label="Bar">001/{String(first.bars).padStart(3, '0')}</output>
       </div>
       <p class="about">Our tracks, played live in your browser. Mute the drums and turn the knobs.</p>
-      <div class="master" role="group" aria-label="Master">
-        <span class="label">Master</span>
-        {Object.entries(MASTERING).map(([key, name]) => (
-          <button class="wave" type="button" aria-pressed="false" data-master={key}>
-            {name}
-          </button>
-        ))}
+      <div class="master">
+        <div class="stages" role="group" aria-label="Master">
+          <span class="label">Master</span>
+          {Object.entries(MASTERING).map(([key, name]) => (
+            <button class="wave" type="button" aria-pressed="false" data-master={key}>
+              {name}
+            </button>
+          ))}
+        </div>
+        {/* The mixers of the machines are hidden until this is pressed */}
+        <button class="wave" type="button" aria-pressed="false" data-show="mixers">
+          Mixer
+        </button>
       </div>
     </div>
 
@@ -191,6 +199,25 @@ const decks = songs.map((song) => {
                     </div>
                   </div>
                 )}
+                <div class="mix" role="group" aria-label="Mixer">
+                  <span class="vu" data-meter={track.id} aria-hidden="true" />
+                  {track.sounds.map((sound) => (
+                    <label class="knob">
+                      <span class="dial" style={`--v:${MIX.level}`}>
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          value={MIX.level * 100}
+                          aria-label={`Mixer ${sound.label}`}
+                          data-level={sound.id}
+                          data-default={MIX.level * 100}
+                        />
+                      </span>
+                      <span>{sound.label}</span>
+                    </label>
+                  ))}
+                </div>
               </div>
             ) : (
               <div class="unit" data-track={track.id} data-synth={track.id}>
@@ -234,7 +261,11 @@ const decks = songs.map((song) => {
                 <div class="knobs">
                   {panelOf(track).map((knob) => (
                     <label class="knob">
-                      <span class="dial" style={`--v:${track.knobs[knob] ?? 0}`}>
+                      {/* The cutoff knob of the Waldorf Pulse is red */}
+                      <span
+                        class:list={['dial', { red: track.voice === 'pulse' && knob === 'cutoff' }]}
+                        style={`--v:${track.knobs[knob] ?? 0}`}
+                      >
                         <input
                           type="range"
                           min="0"
@@ -245,6 +276,25 @@ const decks = songs.map((song) => {
                         />
                       </span>
                       <span>{KNOB_NAMES[knob]}</span>
+                    </label>
+                  ))}
+                </div>
+                <div class="mix" role="group" aria-label="Mixer">
+                  <span class="vu" data-meter={track.id} aria-hidden="true" />
+                  {(Object.entries(MIX_KNOBS) as [keyof typeof MIX_KNOBS, string][]).map(([knob, name]) => (
+                    <label class="knob">
+                      <span class="dial" style={`--v:${MIX[knob]}`}>
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          value={MIX[knob] * 100}
+                          aria-label={`Mixer ${name}`}
+                          data-mix={knob}
+                          data-default={MIX[knob] * 100}
+                        />
+                      </span>
+                      <span>{name}</span>
                     </label>
                   ))}
                 </div>
@@ -272,6 +322,7 @@ const decks = songs.map((song) => {
     stretchesOf,
     type Engine,
     type Knob,
+    type Mix,
     type Samples,
     type Song,
     type Mastering,
@@ -299,6 +350,8 @@ const decks = songs.map((song) => {
         slider: deck.querySelector<HTMLElement>('.song')!,
         played: deck.querySelector<HTMLElement>('.played')!,
         labels: deck.querySelectorAll<HTMLElement>('.pattern'),
+        // The level meter of the mixer of each machine
+        meters: Array.from(deck.querySelectorAll<HTMLElement>('[data-meter]')),
         rows: new Map(
           Array.from(deck.querySelectorAll<HTMLElement>('.steps'), (row) => [
             row.dataset.row!,
@@ -473,6 +526,25 @@ const decks = songs.map((song) => {
     const tops: number[] = [];
     let shows: Display = 'scope';
 
+    /** How loud a level meter hears the sound, from 0 to 1 over the loudest 36 decibels */
+    function levelOf(meter: AnalyserNode) {
+      meter.getFloatTimeDomainData(side);
+      const loudest = side.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+      return Math.min(1, Math.max(0, 1 + (20 * Math.log10(loudest || 1e-6)) / 36));
+    }
+
+    // The level meters of the mixers have ten lamps. They rise at once and fall slowly.
+    const fallen = new WeakMap<HTMLElement, number>();
+    function drawMeters() {
+      for (const lamp of deck.meters) {
+        const meter = engine?.channels[lamp.dataset.meter!];
+        const level = meter ? Math.max(levelOf(meter), (fallen.get(lamp) ?? 0) - 0.03) : 0;
+        fallen.set(lamp, level);
+        const lit = String(Math.round(level * 10) / 10);
+        if (lamp.style.getPropertyValue('--l') !== lit) lamp.style.setProperty('--l', lit);
+      }
+    }
+
     /** A wave in black on a red grid, as on paper */
     function drawScope(playing: boolean) {
       const { width, height } = screen;
@@ -512,10 +584,7 @@ const decks = songs.map((song) => {
       const lamps = Math.floor((width - 3) / 4);
       const tall = Math.floor((height - 6) / 2);
       engine?.meters.forEach((meter, row) => {
-        meter.getFloatTimeDomainData(side);
-        const loudest = side.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
-        // The lamps cover the loudest 36 decibels
-        const level = Math.min(1, Math.max(0, 1 + (20 * Math.log10(loudest || 1e-6)) / 36));
+        const level = levelOf(meter);
         levels[row] = Math.max(level, levels[row] - 0.025);
         const peak = peaks[row];
         peak.age += 1;
@@ -611,7 +680,28 @@ const decks = songs.map((song) => {
       drawStep(Math.max(startStep, step));
 
       draw();
+      drawMeters();
       requestAnimationFrame(frame);
+    }
+
+    // The mixers of the machines are shown by a switch, which the browser remembers
+    const mixers = root.querySelector<HTMLButtonElement>('[data-show="mixers"]')!;
+    function showMixers(on: boolean) {
+      root!.toggleAttribute('data-mixers', on);
+      mixers.setAttribute('aria-pressed', String(on));
+    }
+    mixers.addEventListener('click', () => {
+      showMixers(!root.hasAttribute('data-mixers'));
+      try {
+        localStorage.setItem('machine-mixers', String(root.hasAttribute('data-mixers')));
+      } catch {
+        // Not remembered where the browser keeps nothing
+      }
+    });
+    try {
+      showMixers(localStorage.getItem('machine-mixers') === 'true');
+    } catch {
+      // Starts with the mixers hidden
     }
 
     // The master bus is the same for every track
@@ -657,6 +747,7 @@ const decks = songs.map((song) => {
       for (const peak of peaks) peak.level = 0;
       tops.fill(0);
       draw();
+      drawMeters();
     }
 
     async function play() {
@@ -817,6 +908,30 @@ const decks = songs.map((song) => {
     /** The machines of a deck, when it is the one that plays */
     const machines = (of: Deck) => (of === deck ? engine?.machines : undefined);
 
+    /**
+     * A knob. The keyboard moves the slider inside it, and the mouse or a finger turns it by
+     * dragging up or to the right. A double click puts it back.
+     */
+    function handle(input: HTMLInputElement, turn: (value: number) => void) {
+      const holder = input.parentElement!;
+      input.addEventListener('input', () => turn(input.valueAsNumber));
+      let from: { x: number; y: number; value: number } | undefined;
+      holder.addEventListener('pointerdown', (event) => {
+        holder.setPointerCapture(event.pointerId);
+        from = { x: event.clientX, y: event.clientY, value: input.valueAsNumber };
+        input.focus({ preventScroll: true });
+        event.preventDefault();
+      });
+      holder.addEventListener('pointermove', (event) => {
+        if (from && holder.hasPointerCapture(event.pointerId)) {
+          turn(from.value + (event.clientX - from.x + from.y - event.clientY) * 0.7);
+        }
+      });
+      holder.addEventListener('pointerup', () => (from = undefined));
+      holder.addEventListener('pointercancel', () => (from = undefined));
+      holder.addEventListener('dblclick', () => turn(Number(input.dataset.default)));
+    }
+
     for (const own of decks.values()) {
       const { slider, song, settings } = own;
       const barAt = (event: PointerEvent) => {
@@ -876,37 +991,37 @@ const decks = songs.map((song) => {
         });
       }
 
-      for (const input of own.deck.querySelectorAll<HTMLInputElement>('.knob input')) {
+      for (const input of own.deck.querySelectorAll<HTMLInputElement>('input[data-knob]')) {
         const dial = input.parentElement!;
         const track = trackOf(input);
         const knob = input.dataset.knob as Knob;
 
-        const turn = (value: number) => {
+        handle(input, (value) => {
           input.value = String(Math.min(100, Math.max(0, value)));
           dial.style.setProperty('--v', String(input.valueAsNumber / 100));
           settings[track].knobs[knob] = input.valueAsNumber / 100;
           machines(own)?.[track].set(knob, input.valueAsNumber / 100);
-        };
-
-        // The keyboard moves the slider inside the knob
-        input.addEventListener('input', () => turn(input.valueAsNumber));
-
-        // The mouse or a finger turns the knob by dragging up or to the right
-        let from: { x: number; y: number; value: number } | undefined;
-        dial.addEventListener('pointerdown', (event) => {
-          dial.setPointerCapture(event.pointerId);
-          from = { x: event.clientX, y: event.clientY, value: input.valueAsNumber };
-          input.focus({ preventScroll: true });
-          event.preventDefault();
         });
-        dial.addEventListener('pointermove', (event) => {
-          if (from && dial.hasPointerCapture(event.pointerId)) {
-            turn(from.value + (event.clientX - from.x + from.y - event.clientY) * 0.7);
+      }
+
+      // The mixer of each machine: the knobs of its channel, or the volume of each sound of a drum machine
+      for (const input of own.deck.querySelectorAll<HTMLInputElement>('.mix input')) {
+        const dial = input.parentElement!;
+        const track = trackOf(input);
+        const { mix, level } = input.dataset;
+
+        handle(input, (value) => {
+          input.value = String(Math.round(Math.min(100, Math.max(0, value))));
+          const to = input.valueAsNumber / 100;
+          dial.style.setProperty('--v', String(to));
+          if (level) {
+            settings[track].levels[level] = to;
+            machines(own)?.[track].setLevel?.(level, to);
+          } else {
+            settings[track].mix[mix as keyof Mix] = to;
+            if (own === deck) engine?.setMix(track, mix as keyof Mix, to);
           }
         });
-        dial.addEventListener('pointerup', () => (from = undefined));
-        dial.addEventListener('pointercancel', () => (from = undefined));
-        dial.addEventListener('dblclick', () => turn(Number(input.dataset.default)));
       }
     }
 
@@ -1116,17 +1231,31 @@ const decks = songs.map((song) => {
     align-items: center;
   }
 
+  /* The switches of the master bus are in the row itself, with the switch of the mixers after them */
+  .stages {
+    display: contents;
+  }
+
+  .master [data-show] {
+    margin-left: 0.5rem;
+  }
+
+  .machine:not([data-mixers]) .mix {
+    display: none;
+  }
+
   .master .label {
     margin-right: 0.4rem;
     color: var(--dim);
     text-transform: uppercase;
   }
 
-  /* Three switches fit beside the label on a phone when they give way */
+  /* The switches give way where the row is narrow, but never so far that their names break */
   .master .wave {
     flex: 0 1 4.5rem;
-    min-width: 0;
-    padding-inline: 0;
+    min-width: max-content;
+    padding-inline: 0.3rem;
+    white-space: nowrap;
   }
 
   /* The scope, the level meter or the spectrum, in a box like those of the tempo and the bar */
@@ -1274,6 +1403,80 @@ const decks = songs.map((song) => {
     border-right: 3px solid var(--white);
     background: var(--accent);
     mix-blend-mode: screen;
+  }
+
+  /*
+   * The mixer of a machine is the bottom of its panel, in black on white. Its knobs are a little
+   * smaller than those of the sound: six of them fit beside the level meter, which is as many as
+   * the drum machine with the most sounds has.
+   */
+  .unit {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .mix {
+    display: grid;
+    grid-template-columns: auto repeat(6, minmax(0, 1fr));
+    column-gap: 0.1rem;
+    /* Down to the edges of the panel, and at its bottom when the panel beside it is taller */
+    margin: auto -0.5rem -0.5rem;
+    padding: 0.2rem 0.3rem calc(0.3rem - 3px);
+    /* The room between the knobs of the sound and the mixer */
+    border-top: 0.7rem solid var(--black);
+    color: var(--black);
+    background: var(--white);
+    text-align: center;
+    text-transform: uppercase;
+  }
+
+  /* The names are small enough for the longest one, Open Hat, to be on one line */
+  .mix .knob {
+    gap: 0.2rem;
+    font-size: 0.65rem;
+    white-space: nowrap;
+  }
+
+  .mix .dial {
+    width: min(1.9rem, 100% - 12px);
+    margin: 6px;
+  }
+
+  .mix .dial::after {
+    inset: -6px;
+    background: repeating-conic-gradient(from -136.5deg, var(--black) 0 3deg, transparent 3deg 27deg);
+  }
+
+  /* Ten lamps from green through yellow to red, lit as far up as the machine is loud */
+  .vu {
+    --lamps: linear-gradient(to top, var(--green) 60%, #ffd500 60% 80%, #ff2a2a 80%);
+    --gaps: repeating-linear-gradient(to top, #000 0 3px, transparent 3px 4px);
+
+    position: relative;
+    width: 6px;
+    height: 40px;
+    margin: 6px 0.3rem 0 0.2rem;
+    /* The lamps that are not lit are dark */
+    background: var(--black);
+    box-shadow: 0 0 0 2px var(--black);
+  }
+
+  .vu::before,
+  .vu::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--lamps);
+    -webkit-mask: var(--gaps);
+    mask: var(--gaps);
+  }
+
+  .vu::before {
+    opacity: 0.2;
+  }
+
+  .vu::after {
+    clip-path: inset(calc((1 - var(--l, 0)) * 100%) 0 0 0);
   }
 
   .units {
@@ -1484,6 +1687,17 @@ const decks = songs.map((song) => {
     touch-action: none;
   }
 
+  /* A red knob, with a white pointer */
+  .dial.red {
+    background:
+      radial-gradient(circle at 50% 50%, transparent 0 56%, #5a0a10 57% 61%, transparent 62%),
+      radial-gradient(circle at 38% 30%, #ff8f86, #dc2430 45%, #7e0d16 100%);
+  }
+
+  .dial.red::before {
+    background: #fff;
+  }
+
   /* The pointer turns three quarters of a circle */
   .dial::before {
     content: '';
@@ -1537,6 +1751,22 @@ const decks = songs.map((song) => {
     outline-offset: 9px;
   }
 
+  /* On the narrowest phones the master row has less room between and inside its switches */
+  @container (max-width: 18.5rem) {
+    .master {
+      gap: 0.2rem;
+    }
+
+    .master .label,
+    .master [data-show] {
+      margin-inline: 0;
+    }
+
+    .master .wave {
+      padding-inline: 0.15rem;
+    }
+  }
+
   @container (min-width: 34rem) {
     .box {
       --tall: 3.4rem;
@@ -1546,6 +1776,14 @@ const decks = songs.map((song) => {
 
     .readout {
       grid-column: auto;
+    }
+
+    /* Larger lamps where there is room */
+    .vu {
+      --gaps: repeating-linear-gradient(to top, #000 0 4px, transparent 4px 5px);
+
+      width: 8px;
+      height: 50px;
     }
 
     /* The menu is at its narrowest where the tempo and the bar have just come beside it */

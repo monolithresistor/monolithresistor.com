@@ -65,7 +65,7 @@ test.describe('Player', () => {
       const unit = deck.locator(`[data-synth="${synth}"]`);
       await expect(unit.locator('.switch')).toHaveAttribute('aria-pressed', 'true');
       for (const knob of ['Cutoff', 'Reso', 'Env', 'Drive', 'Delay']) {
-        await expect(unit.getByRole('slider', { name: knob })).toHaveCount(1);
+        await expect(unit.getByRole('slider', { name: knob, exact: true })).toHaveCount(1);
       }
     }
   });
@@ -286,6 +286,124 @@ test.describe('Player', () => {
     expect(errors).toEqual([]);
   });
 
+  test('every machine has a mixer of knobs and a level meter in its panel', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const machine = page.locator('.machine');
+    const deck = machine.locator('[data-deck="electrostatic"]');
+    const mixer = (track: string) =>
+      deck.locator(`[data-track="${track}"]`).getByRole('group', { name: 'Mixer' });
+    const lit = (track: string) =>
+      mixer(track)
+        .locator('.vu')
+        .evaluate((meter) => Number(meter.style.getPropertyValue('--l')));
+
+    // The mixers are hidden until their switch is pressed, and the browser remembers it
+    const bass = mixer('bass');
+    const show = machine.getByRole('button', { name: 'Mixer', exact: true });
+    await expect(show).toHaveAttribute('aria-pressed', 'false');
+    await expect(deck.locator('.mix').first()).toBeHidden();
+    await expect(bass).toBeHidden();
+    await show.click();
+    await expect(show).toHaveAttribute('aria-pressed', 'true');
+    await expect(bass).toBeVisible();
+    await show.click();
+    await expect(bass).toBeHidden();
+    await show.click();
+    await page.reload();
+    await expect(show).toHaveAttribute('aria-pressed', 'true');
+    await expect(bass).toBeVisible();
+
+    // A synthesizer has six knobs, smaller than those of its sound, and its volume is where the recording has it
+    await expect(bass.locator('.knob')).toHaveText(['Vol', 'Comp', 'Bass', 'Mid', 'Hi', 'Pan']);
+    for (const [knob, value] of Object.entries({
+      Vol: '80',
+      Comp: '0',
+      Bass: '50',
+      Mid: '50',
+      Hi: '50',
+      Pan: '50',
+    })) {
+      await expect(bass.getByRole('slider', { name: `Mixer ${knob}` })).toHaveValue(value);
+    }
+    const size = (dial: ReturnType<typeof bass.locator>) => dial.evaluate((element) => element.clientWidth);
+    expect(await size(bass.locator('.dial').first())).toBeLessThan(
+      await size(deck.locator('[data-synth="bass"] .knobs .dial').first())
+    );
+    // The drum machine has only a volume for each of its sounds
+    await expect(mixer('drums').locator('.knob')).toHaveText(['Kick', 'Snare', 'Rim', 'Hat', 'Clap']);
+    await expect(mixer('drums').getByRole('slider', { name: 'Mixer Kick' })).toHaveValue('80');
+    // The knobs are as large in every mixer: six fit, as the drum machine of Ocean has
+    await expect(machine.locator('[data-deck="ocean"] [data-track="drums"] .mix .knob')).toHaveCount(6);
+    // The name of a knob is on one line, also the longest one
+    const lines = (name: ReturnType<typeof bass.locator>) =>
+      name.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return range.getClientRects().length;
+      });
+    await machine.locator('.chosen').click();
+    await machine.locator('[role="option"][data-song="ocean"]').click();
+    const longest = machine
+      .locator('[data-deck="ocean"] [data-track="drums"] .mix .knob > span')
+      .filter({ hasText: 'Open Hat' });
+    expect(await lines(longest)).toBe(1);
+    await machine.locator('.chosen').click();
+    await machine.locator('[role="option"][data-song="electrostatic"]').click();
+    // The mixer is the bottom of the panel, in black on white
+    await expect(bass).toHaveCSS('background-color', 'rgb(242, 242, 238)');
+    await expect(bass).toHaveCSS('color', 'rgb(0, 0, 0)');
+    const bottom = (of: ReturnType<typeof bass.locator>) =>
+      of.evaluate((element) => Math.round(element.getBoundingClientRect().bottom));
+    expect(await bottom(bass)).toBe((await bottom(deck.locator('[data-track="bass"]'))) - 3);
+    await expect(deck.locator('.vu')).toHaveCount(3);
+
+    // The knobs turn with the keyboard and the mouse, and a double click puts them back
+    const volume = bass.getByRole('slider', { name: 'Mixer Vol' });
+    await volume.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(volume).toHaveValue('81');
+    await volume.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    const box = (await volume.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 30, { steps: 3 });
+    await page.mouse.up();
+    await expect(volume).toHaveValue('60');
+    await volume.dblclick({ force: true });
+    await expect(volume).toHaveValue('80');
+
+    // The level meters follow the music, and a volume that is all the way down is silent
+    await machine.locator('.play').click();
+    await expect.poll(() => lit('drums')).toBeGreaterThan(0);
+    await expect.poll(() => lit('bass')).toBeGreaterThan(0);
+    await volume.focus();
+    await page.keyboard.press('Home');
+    await expect.poll(() => lit('bass')).toBe(0);
+    await page.keyboard.press('End');
+    await expect.poll(() => lit('bass')).toBeGreaterThan(0);
+    for (const drum of ['Kick', 'Snare', 'Rim', 'Hat', 'Clap']) {
+      await mixer('drums')
+        .getByRole('slider', { name: `Mixer ${drum}`, exact: true })
+        .fill('0');
+    }
+    await expect.poll(() => lit('drums')).toBe(0);
+    // The other knobs turn while it plays
+    for (const knob of ['Comp', 'Bass', 'Mid', 'Hi', 'Pan']) {
+      await bass.getByRole('slider', { name: `Mixer ${knob}` }).fill('90');
+    }
+    await expect.poll(() => lit('bass')).toBeGreaterThan(0);
+
+    // The knobs belong to the track
+    await machine.locator('.chosen').click();
+    await machine.locator('[role="option"][data-song="europa"]').click();
+    const other = machine
+      .locator('[data-deck="europa"] [data-track="bass"]')
+      .getByRole('group', { name: 'Mixer' });
+    await expect(other.getByRole('slider', { name: 'Mixer Comp' })).toHaveValue('0');
+    expect(errors).toEqual([]);
+  });
+
   test('third track has a choice of drum kits, an organ and a sampler for speech', async ({ page }) => {
     await page.goto('/');
     const errors: string[] = [];
@@ -321,7 +439,9 @@ test.describe('Player', () => {
     ).toHaveText(['FM', 'Saw', 'Square', 'Reso']);
     // The speech has the filter of a DJ mixer and a bitcrusher
     for (const knob of ['Cutoff', 'Reso', 'Comp', 'Bit', 'Delay']) {
-      await expect(deck.locator('[data-synth="vocal"]').getByRole('slider', { name: knob })).toHaveCount(1);
+      await expect(
+        deck.locator('[data-synth="vocal"]').getByRole('slider', { name: knob, exact: true })
+      ).toHaveCount(1);
     }
 
     await machine.getByRole('button', { name: 'Play Trust Me I Am Doctor' }).click();
@@ -360,14 +480,14 @@ test.describe('Player', () => {
     ).toHaveText(['Supersaw', 'Pulse', 'Octave']);
     const arp = deck.locator('[data-synth="jp8000"]');
     for (const knob of ['Cutoff', 'Reso', 'Atk', 'Rel', 'Delay']) {
-      await expect(arp.getByRole('slider', { name: knob })).toHaveCount(1);
+      await expect(arp.getByRole('slider', { name: knob, exact: true })).toHaveCount(1);
     }
     await expect(arp.getByRole('slider', { name: 'Duck' })).toHaveCount(0);
     // The guitar has the filter of a DJ mixer, an envelope, a compressor and an enhancer
     const guitar = deck.locator('[data-synth="guitar"]');
-    await expect(guitar.getByRole('slider')).toHaveCount(5);
+    await expect(guitar.locator('.knobs').getByRole('slider')).toHaveCount(5);
     for (const knob of ['Cutoff', 'Atk', 'Rel', 'Comp', 'Enh']) {
-      await expect(guitar.getByRole('slider', { name: knob })).toHaveCount(1);
+      await expect(guitar.getByRole('slider', { name: knob, exact: true })).toHaveCount(1);
     }
 
     await machine.getByRole('button', { name: 'Play Bring Here' }).click();
@@ -458,11 +578,11 @@ test.describe('Player', () => {
     await expect(sounds('c64', 'Waveform')).toHaveText(['Pulse', 'Saw', 'Triangle']);
     const chip = deck.locator('[data-synth="c64"]');
     for (const knob of ['Cutoff', 'Reso', 'PW', 'Arp', 'Delay']) {
-      await expect(chip.getByRole('slider', { name: knob })).toHaveCount(1);
+      await expect(chip.getByRole('slider', { name: knob, exact: true })).toHaveCount(1);
     }
     const piano = deck.locator('[data-synth="piano"]');
     for (const knob of ['Bright', 'Decay', 'Rel', 'Chorus', 'Delay']) {
-      await expect(piano.getByRole('slider', { name: knob })).toHaveCount(1);
+      await expect(piano.getByRole('slider', { name: knob, exact: true })).toHaveCount(1);
     }
 
     // Bar 81 has every machine of the track
@@ -495,7 +615,7 @@ test.describe('Player', () => {
     ]);
     const chip = deck.locator('[data-synth="c64"]');
     for (const knob of ['Cutoff', 'Reso', 'PW', 'Arp', 'Delay']) {
-      await expect(chip.getByRole('slider', { name: knob })).toHaveCount(1);
+      await expect(chip.getByRole('slider', { name: knob, exact: true })).toHaveCount(1);
     }
     const arp = chip.getByRole('slider', { name: 'Arp' });
     await expect(arp).toHaveValue('0');
@@ -525,10 +645,13 @@ test.describe('Player', () => {
     await expect(deck.locator('h3')).toHaveText([/Drums/, /Pulse\s+Bass/, /Pulse\s+Noise/, /Pulse\s+Lead/]);
     for (const id of ['bass', 'noise', 'lead']) {
       const pulse = deck.locator(`[data-synth="${id}"]`);
+      // The cutoff knob of the Pulse is red, and its other knobs are silver as everywhere else
+      await expect(pulse.locator('.knobs .dial.red')).toHaveCount(1);
+      await expect(pulse.locator('.knobs .dial.red').getByRole('slider')).toHaveAccessibleName('Cutoff');
       for (const knob of ['Cutoff', 'Env1', 'Mod', 'Reso', 'Vol']) {
-        await expect(pulse.getByRole('slider', { name: knob })).toHaveCount(1);
+        await expect(pulse.getByRole('slider', { name: knob, exact: true })).toHaveCount(1);
       }
-      await expect(pulse.getByRole('slider')).toHaveCount(5);
+      await expect(pulse.locator('.knobs').getByRole('slider')).toHaveCount(5);
     }
     const noise = deck.locator('[data-synth="noise"]');
 
@@ -538,7 +661,7 @@ test.describe('Player', () => {
     await machine.getByRole('button', { name: 'Play A Luminium' }).click();
     await expect(deck.locator('.now').first()).toBeVisible();
     for (const knob of ['Cutoff', 'Env1', 'Mod', 'Reso', 'Vol']) {
-      await noise.getByRole('slider', { name: knob }).fill('20');
+      await noise.getByRole('slider', { name: knob, exact: true }).fill('20');
     }
     await page.waitForTimeout(800);
     expect(errors).toEqual([]);
@@ -559,7 +682,7 @@ test.describe('Player', () => {
       ['bass', ['Cutoff', 'Reso', 'Env', 'Sub', 'Bit']],
       ['lead', ['Cutoff', 'Reso', 'Env', 'Drive', 'Delay']],
     ] as const) {
-      const sliders = deck.locator(`[data-synth="${synth}"]`).getByRole('slider');
+      const sliders = deck.locator(`[data-synth="${synth}"]`).locator('.knobs').getByRole('slider');
       await expect(sliders).toHaveCount(5);
       for (const [index, knob] of knobs.entries())
         await expect(sliders.nth(index)).toHaveAccessibleName(knob);
@@ -603,7 +726,7 @@ test.describe('Player', () => {
     // Started from the middle, it stays the same
     await play.click();
     await expect(deck.locator('.now').first()).toBeVisible();
-    for (const knob of ['Sub', 'Bit']) await deck.getByRole('slider', { name: knob }).fill('80');
+    for (const knob of ['Sub', 'Bit']) await deck.getByRole('slider', { name: knob, exact: true }).fill('80');
     // Its tempo can be changed while it plays, between 100 and 150
     const tempo = machine.getByRole('slider', { name: 'Tempo' });
     await expect(tempo).toHaveAttribute('min', '100');
@@ -671,14 +794,20 @@ test.describe('Player', () => {
     await strings.getByRole('button', { name: 'Choir' }).click();
     await expect(strings.getByRole('button', { name: 'Choir' })).toHaveAttribute('aria-pressed', 'true');
     for (const knob of ['Bright', 'Enh', 'Atk', 'Rel', 'Duck']) {
-      await expect(deck.locator('[data-synth="strings"]').getByRole('slider', { name: knob })).toHaveCount(1);
+      await expect(
+        deck.locator('[data-synth="strings"]').getByRole('slider', { name: knob, exact: true })
+      ).toHaveCount(1);
     }
     // The bass has a sub in place of the drive
     for (const knob of ['Cutoff', 'Reso', 'Env', 'Sub', 'Delay']) {
-      await expect(deck.locator('[data-synth="bass"]').getByRole('slider', { name: knob })).toHaveCount(1);
+      await expect(
+        deck.locator('[data-synth="bass"]').getByRole('slider', { name: knob, exact: true })
+      ).toHaveCount(1);
     }
     for (const knob of ['Bright', 'Enh', 'Comp', 'Bit', 'Delay']) {
-      await expect(deck.locator('[data-synth="piano"]').getByRole('slider', { name: knob })).toHaveCount(1);
+      await expect(
+        deck.locator('[data-synth="piano"]').getByRole('slider', { name: knob, exact: true })
+      ).toHaveCount(1);
     }
 
     // The strings play a chord in the second bar: one line for each note
