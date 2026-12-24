@@ -8,7 +8,6 @@ import {
   MIX_KNOBS,
   SOUNDS,
   STEPS,
-  type Track,
   type Wave,
   defaults,
   panelOf,
@@ -20,10 +19,6 @@ import {
 /** The switch between the sounds of an instrument, if it has one */
 const soundsOf = (voice: string) => (voice in SOUNDS ? SOUNDS[voice as keyof typeof SOUNDS] : undefined);
 const steps = Array.from({ length: STEPS }, (_, index) => index);
-/** A machine by its whole name, as "TB-303 Bass" */
-const nameOf = (track: Track) => [track.title, track.name].filter(Boolean).join(' ');
-/** The mixers to choose from while we decide which one to keep */
-const MIXERS = { console: 'A Console', desk: 'B Desk', inline: 'C Inline' };
 const first = songs[0];
 
 const decks = songs.map((song) => {
@@ -42,17 +37,8 @@ const decks = songs.map((song) => {
 });
 ---
 
-<section class="machine wrapper" aria-labelledby="machine-title" data-song={first.id} data-mixer="console">
+<section class="machine wrapper" aria-labelledby="machine-title" data-song={first.id}>
   <div class="box">
-    {/* Only until one of the mixers is chosen: each link loads the page with that mixer */}
-    <div id="mixers" class="trial" role="group" aria-label="Mixer to try">
-      <span class="label">Mixer</span>
-      {Object.entries(MIXERS).map(([mixer, name]) => (
-        <a class="wave" href={`?mixer=${mixer}#mixers`} data-try={mixer}>
-          {name}
-        </a>
-      ))}
-    </div>
     <div class="transport">
       <button class="play" type="button" aria-pressed="false">
         <span class="icon" aria-hidden="true"></span>
@@ -166,79 +152,6 @@ const decks = songs.map((song) => {
           <div class="played"></div>
         </div>
 
-        <div class="mixer" role="group" aria-label="Mixer">
-          {song.tracks.map((track) => (
-            <div class="channel" role="group" aria-label={nameOf(track)} data-channel={track.id}>
-              <div class="eq">
-                {Object.entries(MIX_KNOBS).map(([knob, name]) => (
-                  <label class="knob">
-                    <span class="dial" style={`--v:${MIX[knob as keyof typeof MIX_KNOBS]}`}>
-                      <input
-                        type="range"
-                        min="0"
-                        max="100"
-                        value={MIX[knob as keyof typeof MIX_KNOBS] * 100}
-                        data-mix={knob}
-                        data-default={MIX[knob as keyof typeof MIX_KNOBS] * 100}
-                      />
-                    </span>
-                    <span>{name}</span>
-                  </label>
-                ))}
-              </div>
-              <div class="level">
-                <span class="fader" style={`--v:${MIX.level}`}>
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    value={MIX.level * 100}
-                    aria-label="Level"
-                    aria-orientation="vertical"
-                    data-mix="level"
-                    data-default={MIX.level * 100}
-                  />
-                </span>
-                <span class="meter" data-meter={track.id} aria-hidden="true" />
-              </div>
-              <div class="keys">
-                <button class="key" type="button" aria-pressed="false" aria-label="Mute" data-mix="mute">
-                  M
-                </button>
-                <button class="key" type="button" aria-pressed="false" aria-label="Solo" data-mix="solo">
-                  S
-                </button>
-              </div>
-              <span class="scribble" aria-hidden="true">
-                {track.name || track.title}
-                <small>{track.name ? track.title : '\u00a0'}</small>
-              </span>
-            </div>
-          ))}
-          <div class="channel main" role="group" aria-label="Master fader" data-channel="master">
-            <div class="level">
-              <span class="meter" data-meter="left" aria-hidden="true" />
-              <span class="fader" style={`--v:${MIX.level}`}>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={MIX.level * 100}
-                  aria-label="Level"
-                  aria-orientation="vertical"
-                  data-mix="level"
-                  data-default={MIX.level * 100}
-                />
-              </span>
-              <span class="meter" data-meter="right" aria-hidden="true" />
-            </div>
-            <span class="scribble" aria-hidden="true">
-              Master
-              <small>&nbsp;</small>
-            </span>
-          </div>
-        </div>
-
         <div class="units">
           {song.tracks.map((track) =>
             track.kind === 'drums' ? (
@@ -280,20 +193,24 @@ const decks = songs.map((song) => {
                     </div>
                   </div>
                 )}
-                <div class="inline" role="group" aria-label="Mixer" data-channel={track.id}>
-                  <span class="label">Level</span>
-                  <span class="fader across" style={`--v:${MIX.level}`}>
-                    <span class="meter" data-meter={track.id} aria-hidden="true" />
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      value={MIX.level * 100}
-                      aria-label="Level"
-                      data-mix="level"
-                      data-default={MIX.level * 100}
-                    />
-                  </span>
+                <div class="mix" role="group" aria-label="Mixer">
+                  <span class="vu" data-meter={track.id} aria-hidden="true" />
+                  {track.sounds.map((sound) => (
+                    <label class="knob">
+                      <span class="dial" style={`--v:${MIX.level}`}>
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          value={MIX.level * 100}
+                          aria-label={`Mixer ${sound.label}`}
+                          data-level={sound.id}
+                          data-default={MIX.level * 100}
+                        />
+                      </span>
+                      <span>{sound.label}</span>
+                    </label>
+                  ))}
                 </div>
               </div>
             ) : (
@@ -352,20 +269,24 @@ const decks = songs.map((song) => {
                     </label>
                   ))}
                 </div>
-                <div class="inline" role="group" aria-label="Mixer" data-channel={track.id}>
-                  <span class="label">Level</span>
-                  <span class="fader across" style={`--v:${MIX.level}`}>
-                    <span class="meter" data-meter={track.id} aria-hidden="true" />
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      value={MIX.level * 100}
-                      aria-label="Level"
-                      data-mix="level"
-                      data-default={MIX.level * 100}
-                    />
-                  </span>
+                <div class="mix" role="group" aria-label="Mixer">
+                  <span class="vu" data-meter={track.id} aria-hidden="true" />
+                  {(Object.entries(MIX_KNOBS) as [keyof typeof MIX_KNOBS, string][]).map(([knob, name]) => (
+                    <label class="knob">
+                      <span class="dial" style={`--v:${MIX[knob]}`}>
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          value={MIX[knob] * 100}
+                          aria-label={`Mixer ${name}`}
+                          data-mix={knob}
+                          data-default={MIX[knob] * 100}
+                        />
+                      </span>
+                      <span>{name}</span>
+                    </label>
+                  ))}
                 </div>
               </div>
             )
@@ -406,13 +327,6 @@ const decks = songs.map((song) => {
     const display = root.querySelector<HTMLButtonElement>('.display')!;
     const screen = display.querySelector('canvas')!;
 
-    // The mixer to try, from the address of the page. Only until one of them is chosen.
-    const asked = new URLSearchParams(location.search).get('mixer');
-    const tries = Array.from(root.querySelectorAll<HTMLElement>('[data-try]'));
-    const mixer = tries.find((link) => link.dataset.try === asked)?.dataset.try ?? root.dataset.mixer!;
-    root.dataset.mixer = mixer;
-    for (const link of tries) if (link.dataset.try === mixer) link.setAttribute('aria-current', 'true');
-
     /** Notes are drawn as a piano roll between the lowest and highest note of the instrument */
     const rangesOf = (song: Song) =>
       new Map(song.tracks.flatMap((track) => (track.kind === 'drums' ? [] : [[track.id, range(track)]])));
@@ -426,10 +340,8 @@ const decks = songs.map((song) => {
         slider: deck.querySelector<HTMLElement>('.song')!,
         played: deck.querySelector<HTMLElement>('.played')!,
         labels: deck.querySelectorAll<HTMLElement>('.pattern'),
-        // The level meters of the mixer that is shown
-        meters: Array.from(deck.querySelectorAll<HTMLElement>('[data-meter]')).filter(
-          (meter) => Boolean(meter.closest('.inline')) === (mixer === 'inline')
-        ),
+        // The level meter of the mixer of each machine
+        meters: Array.from(deck.querySelectorAll<HTMLElement>('[data-meter]')),
         rows: new Map(
           Array.from(deck.querySelectorAll<HTMLElement>('.steps'), (row) => [
             row.dataset.row!,
@@ -611,17 +523,14 @@ const decks = songs.map((song) => {
       return Math.min(1, Math.max(0, 1 + (20 * Math.log10(loudest || 1e-6)) / 36));
     }
 
-    // The level meters of the mixer: they rise at once and fall slowly
-    const LAMPS_OF_METER = 24;
+    // The level meters of the mixers have ten lamps. They rise at once and fall slowly.
     const fallen = new WeakMap<HTMLElement, number>();
     function drawMeters() {
       for (const lamp of deck.meters) {
-        const id = lamp.dataset.meter!;
-        const meter =
-          id === 'left' ? engine?.meters[0] : id === 'right' ? engine?.meters[1] : engine?.channels[id];
+        const meter = engine?.channels[lamp.dataset.meter!];
         const level = meter ? Math.max(levelOf(meter), (fallen.get(lamp) ?? 0) - 0.03) : 0;
         fallen.set(lamp, level);
-        const lit = String(Math.round(level * LAMPS_OF_METER) / LAMPS_OF_METER);
+        const lit = String(Math.round(level * 10) / 10);
         if (lamp.style.getPropertyValue('--l') !== lit) lamp.style.setProperty('--l', lit);
       }
     }
@@ -767,7 +676,6 @@ const decks = songs.map((song) => {
 
     // The master bus is the same for every track
     const mastering: Mastering = { comp: false, tape: false, dolby: false };
-    let volume = Number(root.querySelector<HTMLInputElement>('[data-channel="master"] input')!.value) / 100;
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-master]')) {
       button.addEventListener('click', () => {
         const key = button.dataset.master as keyof Mastering;
@@ -788,7 +696,7 @@ const decks = songs.map((song) => {
         drawMap(deck);
         drawBar();
       }
-      engine = createEngine(context, deck.song, loaded, deck.settings, mastering, volume);
+      engine = createEngine(context, deck.song, loaded, deck.settings, mastering);
       startStep = bar * STEPS;
       nextStep = startStep;
       startTime = context.currentTime + 0.06;
@@ -971,17 +879,11 @@ const decks = songs.map((song) => {
     const machines = (of: Deck) => (of === deck ? engine?.machines : undefined);
 
     /**
-     * A knob or a fader. The keyboard moves the slider inside it. The mouse or a finger drags it:
-     * a knob up or to the right, and a fader along its length.
+     * A knob. The keyboard moves the slider inside it, and the mouse or a finger turns it by
+     * dragging up or to the right. A double click puts it back.
      */
     function handle(input: HTMLInputElement, turn: (value: number) => void) {
       const holder = input.parentElement!;
-      const moved = (x: number, y: number) =>
-        holder.classList.contains('dial')
-          ? (x - y) * 0.7
-          : holder.classList.contains('across')
-            ? (x / holder.clientWidth) * 100
-            : (-y / holder.clientHeight) * 100;
       input.addEventListener('input', () => turn(input.valueAsNumber));
       let from: { x: number; y: number; value: number } | undefined;
       holder.addEventListener('pointerdown', (event) => {
@@ -992,7 +894,7 @@ const decks = songs.map((song) => {
       });
       holder.addEventListener('pointermove', (event) => {
         if (from && holder.hasPointerCapture(event.pointerId)) {
-          turn(from.value + moved(event.clientX - from.x, event.clientY - from.y));
+          turn(from.value + (event.clientX - from.x + from.y - event.clientY) * 0.7);
         }
       });
       holder.addEventListener('pointerup', () => (from = undefined));
@@ -1072,49 +974,22 @@ const decks = songs.map((song) => {
         });
       }
 
-      // The mixer. Every mixer to try has the same faders, so the ones of a channel move together.
-      const channelOf = (element: HTMLElement) =>
-        element.closest<HTMLElement>('[data-channel]')!.dataset.channel!;
-
-      for (const input of own.deck.querySelectorAll<HTMLInputElement>('input[data-mix]')) {
-        const channel = channelOf(input);
-        const key = input.dataset.mix as 'level' | 'pan' | 'low' | 'mid' | 'high';
-        // The master fader is the same for every track
-        const twins = (channel === 'master' ? root! : own.deck).querySelectorAll<HTMLInputElement>(
-          `[data-channel="${channel}"] input[data-mix="${key}"]`
-        );
+      // The mixer of each machine: the knobs of its channel, or the volume of each sound of a drum machine
+      for (const input of own.deck.querySelectorAll<HTMLInputElement>('.mix input')) {
+        const dial = input.parentElement!;
+        const track = trackOf(input);
+        const { mix, level } = input.dataset;
 
         handle(input, (value) => {
-          const to = Math.round(Math.min(100, Math.max(0, value)));
-          for (const twin of twins) {
-            twin.value = String(to);
-            twin.parentElement!.style.setProperty('--v', String(to / 100));
-          }
-          if (channel === 'master') {
-            volume = to / 100;
-            engine?.setVolume(volume);
+          input.value = String(Math.round(Math.min(100, Math.max(0, value))));
+          const to = input.valueAsNumber / 100;
+          dial.style.setProperty('--v', String(to));
+          if (level) {
+            settings[track].levels[level] = to;
+            machines(own)?.[track].setLevel?.(level, to);
           } else {
-            settings[channel].mix[key] = to / 100;
-            if (own === deck) engine?.setMix(channel, key, to / 100);
-          }
-        });
-      }
-
-      const strips = own.deck.querySelectorAll<HTMLElement>('.channel:not(.main)');
-      for (const button of own.deck.querySelectorAll<HTMLButtonElement>('button[data-mix]')) {
-        button.addEventListener('click', () => {
-          const channel = channelOf(button);
-          const key = button.dataset.mix as 'mute' | 'solo';
-          const on = button.getAttribute('aria-pressed') !== 'true';
-          button.setAttribute('aria-pressed', String(on));
-          settings[channel].mix[key] = on;
-          if (own === deck) engine?.setMix(channel, key, on);
-          // The channels that are not heard are dimmed
-          const mixes = Object.values(settings).map(({ mix }): Mix => mix);
-          const soloed = mixes.some(({ solo }) => solo);
-          for (const strip of strips) {
-            const { mute, solo } = settings[strip.dataset.channel!].mix;
-            strip.toggleAttribute('data-silent', mute || (soloed && !solo));
+            settings[track].mix[mix as keyof Mix] = to;
+            if (own === deck) engine?.setMix(track, mix as keyof Mix, to);
           }
         });
       }
@@ -1486,155 +1361,45 @@ const decks = songs.map((song) => {
     mix-blend-mode: screen;
   }
 
-  /* The mixers to try: only until one of them is chosen */
-  .trial {
-    display: flex;
-    gap: 0.4rem;
-    align-items: center;
-    margin-bottom: 0.8rem;
-    padding-bottom: 0.5rem;
-    border-bottom: 2px dashed var(--dim);
-  }
-
-  .trial .label {
-    margin-right: 0.4rem;
-  }
-
-  .trial .wave {
-    flex: 0 1 6.5rem;
-    text-align: center;
-    text-decoration: none;
-  }
-
-  .trial [aria-current] {
-    border-color: var(--white);
-    color: var(--black);
-    background: var(--white);
-  }
-
-  .machine[data-mixer='inline'] .mixer,
-  .machine:not([data-mixer='inline']) .inline,
-  .machine:not([data-mixer='desk']) .eq {
-    display: none;
-  }
-
-  /* The mixer: a channel for each machine, and the master on the right */
-  .mixer {
+  /* The mixer of a machine: knobs smaller than those of its sound, and a level meter beside the volume */
+  .mix {
     display: grid;
-    grid-auto-columns: minmax(3.3rem, 1fr);
-    grid-auto-flow: column;
-    margin-bottom: 1rem;
-    border: 3px solid;
-    /* The channels of a track with many machines scroll sideways on a phone */
-    overflow-x: auto;
-    scrollbar-color: currentColor var(--black);
-    scrollbar-width: thin;
-  }
-
-  /* The knobs, the fader, the switches and the name: the master has only some, at the same height */
-  .channel {
-    display: grid;
-    grid-template-rows: 1fr 7rem 1.6rem auto;
-    gap: 0.5rem;
-    justify-items: center;
-    min-width: 0;
-    padding: 0.6rem 0.25rem 0.5rem;
-  }
-
-  .channel + .channel {
-    border-left: 2px solid var(--grey);
-  }
-
-  /* The master stays in sight while the other channels scroll */
-  .channel.main {
-    position: sticky;
-    right: 0;
-    border-left: 3px solid var(--white);
-    background: var(--black);
-  }
-
-  .eq {
-    display: grid;
-    grid-row: 1;
-    gap: 0.5rem;
-    width: 100%;
+    grid-template-columns: auto repeat(6, minmax(0, 1fr));
+    gap: 0.2rem;
+    margin-top: 0.7rem;
+    padding-top: 0.6rem;
+    border-top: 2px solid var(--grey);
     text-align: center;
     text-transform: uppercase;
   }
 
-  .eq .knob {
-    font-size: 0.8rem;
+  .mix .knob {
+    gap: 0.2rem;
+    font-size: 0.75rem;
   }
 
-  .eq .dial {
-    width: 1.7rem;
+  .mix .dial {
+    width: min(1.6rem, 100% - 10px);
+    margin: 5px;
   }
 
-  .level {
-    display: flex;
-    grid-row: 2;
-    gap: 0.3rem;
-    justify-content: center;
+  .mix .dial::after {
+    inset: -5px;
   }
 
-  /* A fader: a cap that slides in a slot, with a mark at the loudness of the recording */
-  .fader {
-    --cap: 0.9rem;
-
-    position: relative;
-    width: 1.6rem;
-    background: linear-gradient(var(--dim), var(--dim)) 0 calc(0.2 * (100% - var(--cap)) + var(--cap) / 2) /
-      100% 2px no-repeat;
-    cursor: grab;
-    /* A finger moves the fader up and down, and scrolls the mixer sideways */
-    touch-action: pan-x;
-  }
-
-  .fader::before {
-    content: '';
-    position: absolute;
-    inset: 0 calc(50% - 2px);
-    background: var(--grey);
-    box-shadow: inset 0 0 0 1px #3c3c38;
-  }
-
-  .fader::after {
-    content: '';
-    position: absolute;
-    right: 0;
-    bottom: calc(var(--v) * (100% - var(--cap)));
-    left: 0;
-    height: var(--cap);
-    background: linear-gradient(
-      var(--white) calc(50% - 1px),
-      var(--black) calc(50% - 1px) calc(50% + 1px),
-      var(--white) calc(50% + 1px)
-    );
-    box-shadow: 0 3px 0 #000;
-  }
-
-  .fader input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  /* A level meter: lamps from green through yellow to red, lit as far as the sound is loud */
-  .meter {
-    --lamps: linear-gradient(to top, var(--green) 60%, #ffd500 60% 85%, #ff2a2a 85%);
+  /* Ten lamps from green through yellow to red, lit as far up as the machine is loud */
+  .vu {
+    --lamps: linear-gradient(to top, var(--green) 60%, #ffd500 60% 80%, #ff2a2a 80%);
     --gaps: repeating-linear-gradient(to top, #000 0 3px, transparent 3px 4px);
-    --lit: inset(calc((1 - var(--l, 0)) * 100%) 0 0 0);
 
     position: relative;
     width: 6px;
+    height: 40px;
+    margin: 4px 0.2rem 0 0;
   }
 
-  .meter::before,
-  .meter::after {
+  .vu::before,
+  .vu::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -1643,103 +1408,12 @@ const decks = songs.map((song) => {
     mask: var(--gaps);
   }
 
-  .meter::before {
+  .vu::before {
     opacity: 0.2;
   }
 
-  .meter::after {
-    clip-path: var(--lit);
-  }
-
-  [data-silent] :is(.level, .eq) {
-    opacity: 0.35;
-  }
-
-  .keys {
-    display: grid;
-    grid-row: 3;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.2rem;
-    width: min(100%, 3.4rem);
-  }
-
-  .key {
-    padding: 0.15rem 0;
-    border: 2px solid var(--dim);
-    color: var(--dim);
-    background: none;
-    font: inherit;
-    line-height: 1;
-    cursor: pointer;
-  }
-
-  .key[aria-pressed='true'] {
-    border-color: var(--accent);
-    color: var(--black);
-    background: var(--accent);
-  }
-
-  .key[data-mix='solo'][aria-pressed='true'] {
-    border-color: var(--green);
-    background: var(--green);
-  }
-
-  /* What plays on the channel, and the machine below it */
-  .scribble {
-    display: grid;
-    grid-row: 4;
-    gap: 0.15rem;
-    width: 100%;
-    overflow: hidden;
-    font-size: 0.85rem;
-    text-align: center;
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-
-  .scribble small {
-    color: var(--dim);
-    font-size: inherit;
-  }
-
-  /* The fader of a machine in its own panel lies on its side, with the level meter behind its cap */
-  .unit .inline {
-    margin-top: 0.7rem;
-  }
-
-  .across {
-    --cap: 0.5rem;
-
-    width: auto;
-    min-height: var(--cell);
-    background: var(--grey);
-    touch-action: pan-y;
-  }
-
-  .across::before {
-    /* The mark at the loudness of the recording */
-    inset: 0 auto 0 calc(0.8 * (100% - var(--cap)) + var(--cap) / 2 - 1px);
-    width: 2px;
-    background: var(--dim);
-    box-shadow: none;
-  }
-
-  .across::after {
-    inset: 0 auto 0 calc(var(--v) * (100% - var(--cap)));
-    width: var(--cap);
-    height: auto;
-    background: var(--white);
-    box-shadow: none;
-  }
-
-  .across .meter {
-    --lamps: linear-gradient(to right, var(--green) 60%, #ffd500 60% 85%, #ff2a2a 85%);
-    --gaps: repeating-linear-gradient(to right, #000 0 3px, transparent 3px 4px);
-    --lit: inset(0 calc((1 - var(--l, 0)) * 100%) 0 0);
-
-    position: absolute;
-    inset: 3px 0;
-    width: auto;
+  .vu::after {
+    clip-path: inset(calc((1 - var(--l, 0)) * 100%) 0 0 0);
   }
 
   .units {
@@ -1782,8 +1456,7 @@ const decks = songs.map((song) => {
     text-transform: uppercase;
   }
 
-  .row,
-  .inline {
+  .row {
     display: grid;
     grid-template-columns: 3.4rem minmax(0, 1fr);
     gap: 0.4rem;
@@ -1993,9 +1666,8 @@ const decks = songs.map((song) => {
   }
 
   .dial:has(:focus-visible),
-  .fader:has(:focus-visible),
   .tempo:has(:focus-visible),
-  :is(.play, .switch, .wave, .song, .chosen, .display, .key):focus-visible {
+  :is(.play, .switch, .wave, .song, .chosen, .display):focus-visible {
     outline: 3px solid var(--accent);
     outline-offset: 3px;
   }
@@ -2003,12 +1675,6 @@ const decks = songs.map((song) => {
   /* Outside the scale */
   .dial:has(:focus-visible) {
     outline-offset: 9px;
-  }
-
-  /* Inside the mixer, which cuts off what reaches over its edge */
-  .mixer :is(.dial:has(:focus-visible), .fader:has(:focus-visible), .key:focus-visible) {
-    outline-width: 2px;
-    outline-offset: 1px;
   }
 
   @container (min-width: 34rem) {
@@ -2020,6 +1686,15 @@ const decks = songs.map((song) => {
 
     .readout {
       grid-column: auto;
+    }
+
+    /* Larger lamps where there is room */
+    .vu {
+      --gaps: repeating-linear-gradient(to top, #000 0 4px, transparent 4px 5px);
+
+      width: 8px;
+      height: 50px;
+      margin-top: 2px;
     }
 
     /* The menu is at its narrowest where the tempo and the bar have just come beside it */
