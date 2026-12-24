@@ -53,6 +53,10 @@ test.describe('Player', () => {
     await expect(deck.locator('.pattern')).toHaveText([/^PTN \d+\/\d+$/, /^PTN \d+\/\d+$/, /^PTN \d+\/\d+$/]);
     await expect(machine.locator('.box')).toHaveCSS('border-color', 'rgb(0, 255, 65)');
     await expect(deck.locator('.switch[data-drum]')).toHaveCount(DRUMS.length);
+    // The drum machine is a TR-909 that can be changed for a TR-606
+    const kits = deck.getByRole('group', { name: 'Kit' }).getByRole('button');
+    await expect(kits).toHaveText(['TR-909', 'TR-606']);
+    await expect(kits.first()).toHaveAttribute('aria-pressed', 'true');
     for (const synth of ['bass', 'lead']) {
       const unit = deck.locator(`[data-synth="${synth}"]`);
       await expect(unit.locator('.switch')).toHaveAttribute('aria-pressed', 'true');
@@ -64,8 +68,12 @@ test.describe('Player', () => {
 
   test('drum samples load', async ({ request }) => {
     const samples = [
-      ...DRUMS.map((drum) => `/electrostatic/${drum}.wav`),
-      ...['bd', 'sd', 'ch', 'sh', 'rs'].map((drum) => `/europa/${drum}.wav`),
+      // Every track has the kit of a TR-606 beside its own
+      ...DRUMS.flatMap((drum) => [`/electrostatic/${drum}.wav`, `/electrostatic/tr606/${drum}.wav`]),
+      ...['bd', 'sd', 'ch', 'sh', 'rs'].flatMap((drum) => [
+        `/europa/${drum}.wav`,
+        `/europa/tr606/${drum}.wav`,
+      ]),
       // The loop of the sampler
       '/europa/piano.flac',
       // The three kits of the third track, and the loops of its samplers
@@ -76,7 +84,10 @@ test.describe('Player', () => {
       ]),
       '/trustmeiamdoctor/piano.flac',
       '/trustmeiamdoctor/vocal.flac',
-      ...['bd', 'sd', 'ch', 'oh'].map((drum) => `/bringhere/${drum}.wav`),
+      ...['bd', 'sd', 'ch', 'oh'].flatMap((drum) => [
+        `/bringhere/${drum}.wav`,
+        `/bringhere/tr606/${drum}.wav`,
+      ]),
       '/bringhere/guitar.flac',
       // The three kits of the fifth track, and the loop of its sampler
       ...['bd', 'sd', 'ch', 'oh', 'mt'].flatMap((drum) => [
@@ -308,7 +319,7 @@ test.describe('Player', () => {
     await expect(deck).toBeVisible();
     await expect(machine.locator('.tempo')).toHaveText('128 BPM');
     await expect(deck.locator('h3')).toHaveText([
-      /TR-909\s+Drums/,
+      /Drums/,
       /TB-303\s+Bass/,
       /TB-303\s+Lead/,
       /JP-8000\s+Arp/,
@@ -390,7 +401,7 @@ test.describe('Player', () => {
 
     // Drums, bass, two leads, piano and strings
     await expect(deck.locator('h3')).toHaveText([
-      /TR-909\s+Drums/,
+      /Drums/,
       /Synth\s+Bass/,
       /TB-303\s+Lead/,
       /Supernova\s+Lead/,
