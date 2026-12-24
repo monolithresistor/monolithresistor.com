@@ -53,9 +53,9 @@ test.describe('Player', () => {
     await expect(deck.locator('.pattern')).toHaveText([/^PTN \d+\/\d+$/, /^PTN \d+\/\d+$/, /^PTN \d+\/\d+$/]);
     await expect(machine.locator('.box')).toHaveCSS('border-color', 'rgb(0, 255, 65)');
     await expect(deck.locator('.switch[data-drum]')).toHaveCount(DRUMS.length);
-    // The drum machine is a TR-909 that can be changed for a TR-606
+    // The drum machine is a TR-909 that can be changed for a TR-808 or a TR-606
     const kits = deck.getByRole('group', { name: 'Kit' }).getByRole('button');
-    await expect(kits).toHaveText(['TR-909', 'TR-606']);
+    await expect(kits).toHaveText(['TR-909', 'TR-808', 'TR-606']);
     await expect(kits.first()).toHaveAttribute('aria-pressed', 'true');
     for (const synth of ['bass', 'lead']) {
       const unit = deck.locator(`[data-synth="${synth}"]`);
@@ -68,10 +68,15 @@ test.describe('Player', () => {
 
   test('drum samples load', async ({ request }) => {
     const samples = [
-      // Every track has the kit of a TR-606 beside its own
-      ...DRUMS.flatMap((drum) => [`/electrostatic/${drum}.wav`, `/electrostatic/tr606/${drum}.wav`]),
+      // Every track has the kits of a TR-909, a TR-808 and a TR-606
+      ...DRUMS.flatMap((drum) => [
+        `/electrostatic/${drum}.wav`,
+        `/electrostatic/tr808/${drum}.wav`,
+        `/electrostatic/tr606/${drum}.wav`,
+      ]),
       ...['bd', 'sd', 'ch', 'sh', 'rs'].flatMap((drum) => [
         `/europa/${drum}.wav`,
+        `/europa/tr808/${drum}.wav`,
         `/europa/tr606/${drum}.wav`,
       ]),
       // The loop of the sampler
@@ -86,6 +91,7 @@ test.describe('Player', () => {
       '/trustmeiamdoctor/vocal.flac',
       ...['bd', 'sd', 'ch', 'oh'].flatMap((drum) => [
         `/bringhere/${drum}.wav`,
+        `/bringhere/tr808/${drum}.wav`,
         `/bringhere/tr606/${drum}.wav`,
       ]),
       '/bringhere/guitar.flac',
