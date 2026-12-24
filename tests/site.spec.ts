@@ -165,6 +165,17 @@ test.describe('site', () => {
     await expect(canvas).not.toHaveAttribute('data-face');
   });
 
+  test('the band in the front page image moves at random times', async ({ page }) => {
+    const canvas = page.locator('.screen canvas');
+    await page.goto('/');
+    // Each one starts in a few seconds, on the left 0, in the middle 1 and on the right 2
+    await expect(canvas).toHaveAttribute('data-moving', /^[012]( [012])*$/, { timeout: 15000 });
+
+    // Nothing moves for those who have asked for that
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(canvas).not.toHaveAttribute('data-moving');
+  });
+
   test('light flashes through the logo, except with reduced motion', async ({ page }) => {
     const light = page.locator('header .light');
     await page.goto('/');

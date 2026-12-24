@@ -9,6 +9,7 @@ hero:
   image: ./hero.jpg
   alt: The three members of Monolith Resistor
   faces: [0.16, 0.5, 0.82]
+  alive: true
   player: true
 ---
 

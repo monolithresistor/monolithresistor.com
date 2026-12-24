@@ -39,6 +39,11 @@ const pages = defineCollection({
            * narrow screen, where only a part of the image fits, shows them one after another.
            */
           faces: z.array(z.number().min(0).max(1)).default([]),
+          /**
+           * The band moves a little at random times. Only for the image of the front page: the
+           * places of the jaw, the microphone, the smile and the fingers are in bad-signal.ts.
+           */
+          alive: z.boolean().default(false),
           /** Adds the drum machines and synthesizers that play our tracks */
           player: z.boolean().default(false),
         })
