@@ -34,6 +34,7 @@ test.describe('Player', () => {
       'Ocean',
       'Insider',
       'A Luminium',
+      'Random Acid Song',
     ]);
     await expect(machine.getByRole('option', { name: 'Electrostatic' })).toBeFocused();
     await expect.poll(turn).toBe('matrix(0, 1, -1, 0, 0, 0)');
@@ -540,6 +541,72 @@ test.describe('Player', () => {
       await noise.getByRole('slider', { name: knob }).fill('20');
     }
     await page.waitForTimeout(800);
+    expect(errors).toEqual([]);
+  });
+
+  test('Random Acid Song is another song each time it starts from its beginning', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const machine = page.locator('.machine');
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Random Acid Song' }).click();
+    const deck = machine.locator('[data-deck="randomacid"]');
+    // The machines of Electrostatic, with ten patterns each and one more that is silence
+    await expect(deck.locator('h3')).toHaveText([/Drums/, /TB-303\s+Bass/, /TB-303\s+Lead/]);
+    await expect(deck.locator('.pattern')).toHaveText([/^PTN \d\d\/11$/, /^PTN \d\d\/11$/, /^PTN \d\d\/11$/]);
+    // The bass has a sub and a bitcrusher in place of the drive and the delay
+    for (const [synth, knobs] of [
+      ['bass', ['Cutoff', 'Reso', 'Env', 'Sub', 'Bit']],
+      ['lead', ['Cutoff', 'Reso', 'Env', 'Drive', 'Delay']],
+    ] as const) {
+      const sliders = deck.locator(`[data-synth="${synth}"]`).getByRole('slider');
+      await expect(sliders).toHaveCount(5);
+      for (const [index, knob] of knobs.entries())
+        await expect(sliders.nth(index)).toHaveAccessibleName(knob);
+    }
+
+    const slider = deck.getByRole('slider', { name: 'Position in the song' });
+    /** Length of the song, its map, and what the machines play in bar 17, where all of them play */
+    const written = async () => {
+      const bars = Number(await slider.getAttribute('aria-valuemax'));
+      expect(bars).toBeGreaterThanOrEqual(60);
+      expect(bars).toBeLessThanOrEqual(90);
+      await slider.focus();
+      await page.keyboard.press('Home');
+      await page.keyboard.press('PageUp');
+      await page.keyboard.press('PageUp');
+      await expect(machine.locator('output')).toHaveText(`017/${String(bars).padStart(3, '0')}`);
+      // Every machine has a row on the map, and a line for each bar but the first
+      await expect(deck.locator('.song svg line')).toHaveCount(bars - 1 + 2);
+      const map = await deck.locator('.song svg').innerHTML();
+      const cells = await deck
+        .locator('.steps i')
+        .evaluateAll((all) => all.map((cell) => `${cell.className}${cell.getAttribute('style')}`).join());
+      expect(cells).toContain('note');
+      expect(cells).toMatch(/--v: ?0\.[1-9]/);
+      return { map, cells: cells.replaceAll(' now', '') };
+    };
+    const before = await written();
+
+    // Started from its beginning, it is another song
+    await page.keyboard.press('Home');
+    const play = machine.getByRole('button', { name: 'Play Random Acid Song' });
+    await play.click();
+    await expect(deck.locator('.now').first()).toBeVisible();
+    // The new map is drawn as the first one: its numbers are in black where a machine plays
+    await expect(deck.locator('.song svg text:not(.silent)').first()).toHaveCSS('fill', 'rgb(0, 0, 0)');
+    await play.click();
+    const after = await written();
+    expect(after.cells).not.toBe(before.cells);
+    expect(after.map).not.toBe(before.map);
+
+    // Started from the middle, it stays the same
+    await play.click();
+    await expect(deck.locator('.now').first()).toBeVisible();
+    for (const knob of ['Sub', 'Bit']) await deck.getByRole('slider', { name: knob }).fill('80');
+    await page.waitForTimeout(500);
+    await play.click();
+    expect(await written()).toEqual(after);
     expect(errors).toEqual([]);
   });
 
