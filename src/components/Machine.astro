@@ -92,13 +92,19 @@ const decks = songs.map((song) => {
         <output aria-label="Bar">001/{String(first.bars).padStart(3, '0')}</output>
       </div>
       <p class="about">Our tracks, played live in your browser. Mute the drums and turn the knobs.</p>
-      <div class="master" role="group" aria-label="Master">
-        <span class="label">Master</span>
-        {Object.entries(MASTERING).map(([key, name]) => (
-          <button class="wave" type="button" aria-pressed="false" data-master={key}>
-            {name}
-          </button>
-        ))}
+      <div class="master">
+        <div class="stages" role="group" aria-label="Master">
+          <span class="label">Master</span>
+          {Object.entries(MASTERING).map(([key, name]) => (
+            <button class="wave" type="button" aria-pressed="false" data-master={key}>
+              {name}
+            </button>
+          ))}
+        </div>
+        {/* The mixers of the machines are hidden until this is pressed */}
+        <button class="wave" type="button" aria-pressed="false" data-show="mixers">
+          Mixer
+        </button>
       </div>
     </div>
 
@@ -678,6 +684,26 @@ const decks = songs.map((song) => {
       requestAnimationFrame(frame);
     }
 
+    // The mixers of the machines are shown by a switch, which the browser remembers
+    const mixers = root.querySelector<HTMLButtonElement>('[data-show="mixers"]')!;
+    function showMixers(on: boolean) {
+      root!.toggleAttribute('data-mixers', on);
+      mixers.setAttribute('aria-pressed', String(on));
+    }
+    mixers.addEventListener('click', () => {
+      showMixers(!root.hasAttribute('data-mixers'));
+      try {
+        localStorage.setItem('machine-mixers', String(root.hasAttribute('data-mixers')));
+      } catch {
+        // Not remembered where the browser keeps nothing
+      }
+    });
+    try {
+      showMixers(localStorage.getItem('machine-mixers') === 'true');
+    } catch {
+      // Starts with the mixers hidden
+    }
+
     // The master bus is the same for every track
     const mastering: Mastering = { comp: false, tape: false, dolby: false };
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-master]')) {
@@ -1205,6 +1231,19 @@ const decks = songs.map((song) => {
     align-items: center;
   }
 
+  /* The switches of the master bus are in the row itself, with the switch of the mixers after them */
+  .stages {
+    display: contents;
+  }
+
+  .master [data-show] {
+    margin-left: 0.5rem;
+  }
+
+  .machine:not([data-mixers]) .mix {
+    display: none;
+  }
+
   .master .label {
     margin-right: 0.4rem;
     color: var(--dim);
@@ -1381,7 +1420,7 @@ const decks = songs.map((song) => {
     column-gap: 0.1rem;
     /* Down to the edges of the panel, and at its bottom when the panel beside it is taller */
     margin: auto -0.5rem -0.5rem;
-    padding: 0.2rem 0.3rem 0.3rem;
+    padding: 0.2rem 0.3rem calc(0.3rem - 3px);
     /* The room between the knobs of the sound and the mixer */
     border-top: 0.7rem solid var(--black);
     color: var(--black);
@@ -1390,9 +1429,11 @@ const decks = songs.map((song) => {
     text-transform: uppercase;
   }
 
+  /* The names are small enough for the longest one, Open Hat, to be on one line */
   .mix .knob {
     gap: 0.2rem;
-    font-size: 0.8rem;
+    font-size: 0.65rem;
+    white-space: nowrap;
   }
 
   .mix .dial {

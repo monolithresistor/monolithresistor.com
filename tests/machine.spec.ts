@@ -298,8 +298,23 @@ test.describe('Player', () => {
         .locator('.vu')
         .evaluate((meter) => Number(meter.style.getPropertyValue('--l')));
 
-    // A synthesizer has six knobs, smaller than those of its sound, and its volume is where the recording has it
+    // The mixers are hidden until their switch is pressed, and the browser remembers it
     const bass = mixer('bass');
+    const show = machine.getByRole('button', { name: 'Mixer', exact: true });
+    await expect(show).toHaveAttribute('aria-pressed', 'false');
+    await expect(deck.locator('.mix').first()).toBeHidden();
+    await expect(bass).toBeHidden();
+    await show.click();
+    await expect(show).toHaveAttribute('aria-pressed', 'true');
+    await expect(bass).toBeVisible();
+    await show.click();
+    await expect(bass).toBeHidden();
+    await show.click();
+    await page.reload();
+    await expect(show).toHaveAttribute('aria-pressed', 'true');
+    await expect(bass).toBeVisible();
+
+    // A synthesizer has six knobs, smaller than those of its sound, and its volume is where the recording has it
     await expect(bass.locator('.knob')).toHaveText(['Vol', 'Comp', 'Bass', 'Mid', 'Hi', 'Pan']);
     for (const [knob, value] of Object.entries({
       Vol: '80',
@@ -320,6 +335,21 @@ test.describe('Player', () => {
     await expect(mixer('drums').getByRole('slider', { name: 'Mixer Kick' })).toHaveValue('80');
     // The knobs are as large in every mixer: six fit, as the drum machine of Ocean has
     await expect(machine.locator('[data-deck="ocean"] [data-track="drums"] .mix .knob')).toHaveCount(6);
+    // The name of a knob is on one line, also the longest one
+    const lines = (name: ReturnType<typeof bass.locator>) =>
+      name.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return range.getClientRects().length;
+      });
+    await machine.locator('.chosen').click();
+    await machine.locator('[role="option"][data-song="ocean"]').click();
+    const longest = machine
+      .locator('[data-deck="ocean"] [data-track="drums"] .mix .knob > span')
+      .filter({ hasText: 'Open Hat' });
+    expect(await lines(longest)).toBe(1);
+    await machine.locator('.chosen').click();
+    await machine.locator('[role="option"][data-song="electrostatic"]').click();
     // The mixer is the bottom of the panel, in black on white
     await expect(bass).toHaveCSS('background-color', 'rgb(242, 242, 238)');
     await expect(bass).toHaveCSS('color', 'rgb(0, 0, 0)');
