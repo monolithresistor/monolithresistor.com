@@ -93,7 +93,6 @@ export const KNOB_NAMES = {
   rate: 'Arp',
   sens: 'Env1',
   mod: 'Mod',
-  volume: 'Vol',
   noise: 'Noise',
   curve: 'Curve',
 } as const;
@@ -118,10 +117,10 @@ export const VOICES = {
   sid: ['cutoff', 'resonance', 'pulse', 'rate', 'delay'],
   // A synthesizer that plays a piano: every note is struck and fades
   piano: ['bright', 'decay', 'release', 'chorus', 'delay'],
-  // The Waldorf Pulse: the knobs of the bottom row of its panel, those of its filter and its
-  // amplifier. Env1 is how far the envelope moves the filter and Mod how far its slow wave does.
-  // Both are at zero in the middle, and turned down they move the filter the other way.
-  pulse: ['cutoff', 'sens', 'mod', 'resonance', 'volume'],
+  // The Waldorf Pulse: the knobs of the filter on the bottom row of its panel, and a delay as the
+  // other machines have. Env1 is how far the envelope moves the filter and Mod how far its slow
+  // wave does. Both are at zero in the middle, and turned down they move the filter the other way.
+  pulse: ['cutoff', 'sens', 'mod', 'resonance', 'delay'],
 } as const satisfies Record<string, readonly Knob[]>;
 
 /** What a knob that an instrument does not have is set to */
@@ -145,7 +144,6 @@ const FIXED: Record<Knob, number> = {
   rate: 0.57,
   sens: 0.5,
   mod: 0.5,
-  volume: 0.8,
   noise: 0,
   curve: 0.15,
 };
@@ -560,8 +558,6 @@ function createStrip(
   const volume = new GainNode(context);
   const fader = new GainNode(context);
   const power = new GainNode(context);
-  // The volume knob of the Pulse
-  const trim = new GainNode(context);
   const pulse = track.kind === 'mono' && track.voice === 'pulse';
   const send = new GainNode(context);
   const delay = new DelayNode(context, { delayTime: step * 3, maxDelayTime: 1 });
@@ -578,7 +574,7 @@ function createStrip(
   drive.connect(shaper);
   if (crusher) shaper.connect(crusher).connect(volume);
   else shaper.connect(volume);
-  volume.connect(fader).connect(trim).connect(power).connect(output);
+  volume.connect(fader).connect(power).connect(output);
   power.connect(send).connect(delay).connect(damping).connect(output);
   damping.connect(feedback).connect(delay);
 
@@ -619,8 +615,6 @@ function createStrip(
     if (key === 'env') return pulse ? [] : [[depth.gain, amount * 5200]];
     if (key === 'sens') return pulse ? [[depth.gain, (amount - 0.5) * 12000]] : [];
     if (key === 'mod') return pulse ? [[sway.gain, (amount - 0.5) * 4800]] : [];
-    // Four fifths of the way up is the loudness of the recording
-    if (key === 'volume') return pulse ? [[trim.gain, (amount / 0.8) ** 2]] : [];
     if (key === 'delay') return [[send.gain, amount * 0.8]];
     if (key === 'bit') return crush ? [[crush, amount]] : [];
     // The Q of these filters is the height of the peak in decibels

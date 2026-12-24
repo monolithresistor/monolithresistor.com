@@ -648,7 +648,7 @@ test.describe('Player', () => {
       // The cutoff knob of the Pulse is red, and its other knobs are silver as everywhere else
       await expect(pulse.locator('.knobs .dial.red')).toHaveCount(1);
       await expect(pulse.locator('.knobs .dial.red').getByRole('slider')).toHaveAccessibleName('Cutoff');
-      for (const knob of ['Cutoff', 'Env1', 'Mod', 'Reso', 'Vol']) {
+      for (const knob of ['Cutoff', 'Env1', 'Mod', 'Reso', 'Delay']) {
         await expect(pulse.getByRole('slider', { name: knob, exact: true })).toHaveCount(1);
       }
       await expect(pulse.locator('.knobs').getByRole('slider')).toHaveCount(5);
@@ -660,7 +660,7 @@ test.describe('Player', () => {
     for (let jump = 0; jump < 4; jump += 1) await page.keyboard.press('PageUp');
     await machine.getByRole('button', { name: 'Play A Luminium' }).click();
     await expect(deck.locator('.now').first()).toBeVisible();
-    for (const knob of ['Cutoff', 'Env1', 'Mod', 'Reso', 'Vol']) {
+    for (const knob of ['Cutoff', 'Env1', 'Mod', 'Reso', 'Delay']) {
       await noise.getByRole('slider', { name: knob, exact: true }).fill('20');
     }
     await page.waitForTimeout(800);
