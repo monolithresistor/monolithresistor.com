@@ -12,7 +12,7 @@ const { title, hero } = Astro.props;
 ---
 
 <div class="hero">
-  <div class="screen" data-faces={hero.faces.join(' ')}>
+  <div class="screen" data-faces={hero.faces.join(' ')} data-alive={hero.alive}>
     <Image
       src={hero.image}
       alt={hero.alt}
@@ -33,7 +33,7 @@ const { title, hero } = Astro.props;
 
   const screen: HTMLElement = document.querySelector('.screen')!;
   const faces = screen.dataset.faces!.split(' ').filter(Boolean).map(Number);
-  badSignal(screen.querySelector('canvas')!, screen.querySelector('img')!, faces);
+  badSignal(screen.querySelector('canvas')!, screen.querySelector('img')!, faces, 'alive' in screen.dataset);
 </script>
 
 <style>
