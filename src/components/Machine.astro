@@ -20,6 +20,8 @@ import {
 const soundsOf = (voice: string) => (voice in SOUNDS ? SOUNDS[voice as keyof typeof SOUNDS] : undefined);
 const steps = Array.from({ length: STEPS }, (_, index) => index);
 const first = songs[0];
+/** A long name is written smaller where the menu is narrow */
+const isLong = (title: string) => title.length > 12;
 
 const decks = songs.map((song) => {
   const bars = Array.from({ length: song.bars }, (_, index) => index);
@@ -50,7 +52,7 @@ const decks = songs.map((song) => {
         </h2>
         <div class="track">
           <button
-            class="chosen"
+            class:list={['chosen', { long: isLong(first.title) }]}
             type="button"
             role="combobox"
             aria-haspopup="listbox"
@@ -73,6 +75,7 @@ const decks = songs.map((song) => {
                 aria-selected={song === first ? 'true' : 'false'}
                 tabindex="-1"
                 data-song={song.id}
+                data-long={isLong(song.title) ? '' : undefined}
               >
                 {song.title}
               </li>
@@ -91,7 +94,9 @@ const decks = songs.map((song) => {
         </span>
         <output aria-label="Bar">001/{String(first.bars).padStart(3, '0')}</output>
       </div>
-      <p class="about">Our tracks, played live in your browser. Mute the drums and turn the knobs.</p>
+      <p class="about">
+        <span>Our tracks, played live in your browser. Mute the drums and turn the knobs.</span>
+      </p>
       <div class="master">
         <div class="stages" role="group" aria-label="Master">
           <span class="label">Master</span>
@@ -368,9 +373,17 @@ const decks = songs.map((song) => {
     type Deck = ReturnType<typeof mount>;
     const decks = new Map(songs.map((song) => [song.id, mount(song)]));
     const samples = new Map<string, Samples>();
+    // The samples on their way, so that another press of the button does not load them again
+    const loading = new Map<string, Promise<void>>();
     let deck = decks.get(songs[0].id)!;
     let context: AudioContext | undefined;
     let engine: Engine | undefined;
+    // Whether the song should play. The engine is made only when the samples have loaded.
+    let wanted = false;
+    // The browser took the sound away from the song, as an iPhone does for a phone call
+    let interrupted = false;
+    // The deck whose map is dragged. The song is silent meanwhile.
+    let held: Deck | undefined;
     let timer = 0;
     let request = 0;
     // The bar where the song starts or is, and the step shown on the screen
@@ -716,6 +729,14 @@ const decks = songs.map((song) => {
       });
     }
 
+    /** A song that the browser has interrupted looks stopped, so that a press brings it back */
+    function showState() {
+      const on = wanted && !interrupted;
+      root!.toggleAttribute('data-playing', Boolean(engine));
+      root!.toggleAttribute('data-loading', on && !engine && held !== deck);
+      playButton.setAttribute('aria-pressed', String(on));
+    }
+
     function start() {
       const loaded = samples.get(deck.song.id);
       if (!context || !loaded) return;
@@ -733,19 +754,18 @@ const decks = songs.map((song) => {
       startTime = context.currentTime + 0.06;
       pump();
       timer = window.setInterval(pump, 25);
-      root!.dataset.playing = '';
-      playButton.setAttribute('aria-pressed', 'true');
       request = requestAnimationFrame(frame);
+      showState();
     }
 
-    function stop() {
+    /** Ends the sound, also when the song goes on in a moment */
+    function silence() {
       clearInterval(timer);
       // Or it would go on beside that of the next start
       cancelAnimationFrame(request);
       engine?.stop();
       engine = undefined;
-      delete root!.dataset.playing;
-      playButton.setAttribute('aria-pressed', 'false');
+      showState();
       levels.fill(0);
       for (const peak of peaks) peak.level = 0;
       tops.fill(0);
@@ -753,42 +773,85 @@ const decks = songs.map((song) => {
       drawMeters();
     }
 
+    function stop() {
+      wanted = false;
+      silence();
+    }
+
+    /** Starts the song if it should play and nothing keeps it silent */
+    function proceed() {
+      if (wanted && !interrupted && !engine && held !== deck) start();
+      showState();
+    }
+
+    /** Follows the browser when it takes the sound away and gives it back */
+    function follow() {
+      // Safari has a state of its own for this, so anything else than running counts
+      if (context!.state !== 'running') {
+        interrupted = wanted;
+        if (engine) silence();
+        showState();
+      } else if (interrupted) {
+        interrupted = false;
+        // Another track may have been chosen meanwhile, so its samples may have to load
+        if (wanted) void play();
+      }
+    }
+
+    function load(context: AudioContext, song: Song) {
+      let loaded = loading.get(song.id);
+      if (!loaded) {
+        loaded = loadSamples(context, song).then((ready) => void samples.set(song.id, ready));
+        loading.set(song.id, loaded);
+        // The next press tries again
+        loaded.catch(() => loading.delete(song.id));
+      }
+      return loaded;
+    }
+
     async function play() {
+      wanted = true;
+      interrupted = false;
+      delete root!.dataset.failed;
+      showState();
       // An iPhone takes the sound of a page for a ringtone, and its silent switch mutes it.
       // A session of the playback type is music, which the switch leaves alone.
       const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
       if (session) session.type = 'playback';
-      // Browsers let sound start only from a click
-      context ??= new AudioContext({ latencyHint: 'interactive' });
-      const resumed = context.resume();
       const { song } = deck;
       try {
-        if (!samples.has(song.id)) samples.set(song.id, await loadSamples(context, song));
-        await resumed;
+        // Browsers let sound start only from a click, and one without Web Audio fails here
+        if (!context) {
+          context = new AudioContext({ latencyHint: 'interactive' });
+          context.addEventListener('statechange', follow);
+        }
+        await Promise.all([load(context, song), context.resume()]);
       } catch {
+        // Nobody waits for a track that was stopped or changed while it was loading
+        if (!wanted || deck.song !== song) return;
+        stop();
         root!.dataset.failed = '';
         return;
       }
-      // Another track may have been chosen while the samples of this one were loading
-      if (!engine && deck.song === song) start();
+      proceed();
     }
 
     function seek(to: number) {
       bar = Math.min(deck.song.bars - 1, Math.max(0, to));
       const playing = Boolean(engine);
-      if (playing) stop();
+      if (playing) silence();
       drawStep(-1);
       deck.played.style.width = `${(bar / deck.song.bars) * 100}%`;
       drawBar();
       if (playing) start();
     }
 
-    /** Changes the track. It starts from its beginning, and goes on playing if the last one played. */
+    /** Changes the track. It starts from its beginning, and plays if the last one played or was loading. */
     function select(song: Song) {
       if (song === deck.song) return;
-      const playing = Boolean(engine);
-      if (playing) stop();
+      if (engine) silence();
       drawStep(-1);
+      held = undefined;
       deck.deck.hidden = true;
       deck = decks.get(song.id)!;
       deck.deck.hidden = false;
@@ -797,10 +860,10 @@ const decks = songs.map((song) => {
       showTempo();
       playButton.querySelector('.visually-hidden')!.textContent = `Play ${song.title}`;
       seek(0);
-      if (playing) void play();
+      if (wanted && !interrupted) void play();
     }
 
-    playButton.addEventListener('click', () => (engine ? stop() : void play()));
+    playButton.addEventListener('click', () => (wanted && !interrupted ? stop() : void play()));
 
     // The tempo, which can be changed in a song that has a slowest and a fastest tempo
     const tempo = root.querySelector<HTMLElement>('.tempo')!;
@@ -869,13 +932,20 @@ const decks = songs.map((song) => {
       const title = option.textContent!.trim();
       chosen.querySelector('.name')!.textContent = title;
       // A long name is written smaller, so that all of it fits
-      chosen.classList.toggle('long', title.length > 12);
+      chosen.classList.toggle('long', 'long' in option.dataset);
       openTracks(false);
       chosen.focus();
       select(songs.find(({ id }) => id === option.dataset.song)!);
     }
 
-    chosen.addEventListener('click', () => openTracks(chosen.ariaExpanded !== 'true'));
+    // Safari does not focus a button that is clicked. The focus would leave the menu, which closes
+    // it, and the click would open it again. So the focus stays where it is until the click.
+    chosen.addEventListener('mousedown', (event) => event.preventDefault());
+    chosen.addEventListener('click', () => {
+      const open = chosen.ariaExpanded !== 'true';
+      openTracks(open);
+      if (!open) chosen.focus();
+    });
     chosen.addEventListener('keydown', (event) => {
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
       event.preventDefault();
@@ -906,7 +976,11 @@ const decks = songs.map((song) => {
     chosen.parentElement!.addEventListener('focusout', (event) => {
       if (!chosen.parentElement!.contains(event.relatedTarget as Node | null)) openTracks(false);
     });
-    document.addEventListener('visibilitychange', pump);
+    document.addEventListener('visibilitychange', () => {
+      pump();
+      // The browser may not give the sound back by itself. If it refuses, the button still does.
+      if (interrupted && !document.hidden) context?.resume().catch(() => {});
+    });
 
     /** The machines of a deck, when it is the one that plays */
     const machines = (of: Deck) => (of === deck ? engine?.machines : undefined);
@@ -942,16 +1016,16 @@ const decks = songs.map((song) => {
         return Math.floor(((event.clientX - box.left) / box.width) * song.bars);
       };
       // The song is silent while its map is dragged, and goes on from where it is let go
-      let resumes = false;
       slider.addEventListener('pointerdown', (event) => {
         slider.setPointerCapture(event.pointerId);
-        resumes ||= Boolean(engine);
-        if (engine) stop();
+        held = own;
+        if (engine) silence();
         seek(barAt(event));
+        showState();
       });
       slider.addEventListener('lostpointercapture', () => {
-        if (resumes && !engine && own === deck) start();
-        resumes = false;
+        if (held === own) held = undefined;
+        proceed();
       });
       slider.addEventListener('pointermove', (event) => {
         if (slider.hasPointerCapture(event.pointerId) && barAt(event) !== bar) seek(barAt(event));
@@ -1123,7 +1197,25 @@ const decks = songs.map((song) => {
     clip-path: none;
   }
 
+  /* The samples of the track are loading */
+  [data-loading] .icon {
+    opacity: 0.25;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-loading] .icon {
+      animation: loading 0.5s steps(2, jump-none) infinite alternate;
+    }
+  }
+
+  @keyframes loading {
+    from {
+      opacity: 1;
+    }
+  }
+
   .title {
+    grid-column: 2 / -1;
     min-width: 0;
   }
 
@@ -1271,8 +1363,11 @@ const decks = songs.map((song) => {
 
   /* The scope, the level meter or the spectrum, in a box like those of the tempo and the bar */
   .display {
+    /* What the rest of the row needs for the longest name. The display takes what is left. */
+    --others: 38rem;
+
     display: none;
-    width: 9rem;
+    width: clamp(3.1rem, 100cqi - var(--others), 9rem);
     height: var(--tall);
     padding: 0;
     border: 3px solid var(--white);
@@ -1355,8 +1450,13 @@ const decks = songs.map((song) => {
     content: ' >';
   }
 
+  /* In place of the words, so that the player does not grow */
+  [data-failed] .about span {
+    display: none;
+  }
+
   [data-failed] .about::after {
-    content: ' Sound did not start in this browser.';
+    content: 'Sound did not start. Check your connection, or try another browser.';
     color: var(--white);
   }
 
@@ -1553,9 +1653,11 @@ const decks = songs.map((song) => {
   }
 
   /* Three sounds side by side need smaller letters than two */
-  /* Three sounds: each as wide as its name needs, and they share what is left over */
+  /* Three sounds: each as wide as its name needs, and they share what is left over. Those that do
+     not fit beside the others go on the next line. */
   .pair:has(:nth-child(3)) {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.25rem;
   }
 
@@ -1796,10 +1898,6 @@ const decks = songs.map((song) => {
       padding: 0.8rem;
     }
 
-    .readout {
-      grid-column: auto;
-    }
-
     /* Larger lamps where there is room */
     .vu {
       --gaps: repeating-linear-gradient(to top, #000 0 4px, transparent 4px 5px);
@@ -1832,6 +1930,32 @@ const decks = songs.map((song) => {
     }
   }
 
+  /*
+   * The tempo and the bar come beside the menu once every name fits there, too. The page has more
+   * room around the player when the menu of the site is beside it, so that takes a wider page.
+   */
+  @media (max-width: 61.99em) {
+    @container (min-width: 36.9rem) {
+      .title,
+      .readout {
+        grid-column: auto;
+      }
+    }
+  }
+
+  @media (min-width: 62em) {
+    .display {
+      --others: 41rem;
+    }
+
+    @container (min-width: 40.1rem) {
+      .title,
+      .readout {
+        grid-column: auto;
+      }
+    }
+  }
+
   @container (min-width: 44rem) {
     .display,
     .song .fits-1 {
@@ -1843,8 +1967,29 @@ const decks = songs.map((song) => {
     }
   }
 
+  /*
+   * The panels are at their narrowest where three of them have just come side by side beside the
+   * menu of the site. The sounds and the kits stay on one line there with less room around them.
+   */
+  @media (min-width: 62em) {
+    @container (min-width: 44rem) and (max-width: 47.5rem) {
+      .pair:has(:nth-child(3)) {
+        gap: 0.1rem;
+      }
+
+      .pair:has(:nth-child(3)) .wave {
+        padding-inline: 0;
+      }
+
+      .pair:has(:nth-child(4)) .wave {
+        font-size: 0.6em;
+        line-height: 1.67;
+      }
+    }
+  }
+
   /* A long name fits at its full size once the menu is wide */
-  @container (min-width: 56rem) {
+  @container (min-width: 57.2rem) {
     .chosen.long .name {
       font-size: 1em;
     }

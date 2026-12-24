@@ -45,6 +45,20 @@ test.describe('Player', () => {
     await expect(track).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(machine.getByRole('listbox')).toBeVisible();
+
+    // A press of the button leaves the focus in the menu, as WebKit would close it and the click
+    // open it again. The click closes it.
+    const option = machine.getByRole('option', { name: 'Electrostatic' });
+    await expect(option).toBeFocused();
+    await track.hover();
+    await page.mouse.down();
+    await expect(option).toBeFocused();
+    await page.mouse.up();
+    await expect(machine.getByRole('listbox')).toBeHidden();
+    await expect(track).toBeFocused();
+
+    await page.keyboard.press('ArrowDown');
+    await expect(machine.getByRole('listbox')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(machine.getByRole('listbox')).toBeHidden();
     // Only the machines of the chosen track are shown
@@ -366,6 +380,241 @@ test.describe('Player', () => {
     await machine.locator('.play').click();
     await page.mouse.click(box.x + box.width / 4, y);
     await expect(machine).not.toHaveAttribute('data-playing');
+  });
+
+  test('a track that is loading can be stopped or changed, and its samples load once', async ({ page }) => {
+    const machine = page.locator('.machine');
+    const play = machine.locator('.play');
+    const choose = async (name: string) => {
+      await machine.getByRole('combobox', { name: 'Track' }).click();
+      await machine.getByRole('option', { name, exact: true }).click();
+    };
+    // The samples wait until the test lets them through
+    const asked: string[] = [];
+    let open = () => {};
+    let gate = Promise.resolve();
+    const close = () => (gate = new Promise((resolve) => (open = resolve)));
+    await page.route(/\.(wav|flac)$/, async (route) => {
+      asked.push(new URL(route.request().url()).pathname);
+      await gate;
+      await route.continue();
+    });
+
+    // The button shows at once that it was pressed, and another press takes it back
+    close();
+    await play.click();
+    await expect(play).toHaveAttribute('aria-pressed', 'true');
+    await expect(machine).toHaveAttribute('data-loading', '');
+    await expect(machine).not.toHaveAttribute('data-playing');
+    await expect.poll(() => asked.length).toBe(20);
+    await play.click();
+    await expect(play).toHaveAttribute('aria-pressed', 'false');
+    await expect(machine).not.toHaveAttribute('data-loading');
+    await play.click();
+
+    // Another track plays in place of the one that was loading
+    await choose('Europa');
+    await expect(machine).toHaveAttribute('data-loading', '');
+    open();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    await expect(machine).not.toHaveAttribute('data-loading');
+    await expect(machine.locator('[data-deck="europa"] .now')).toHaveCount(10);
+
+    // So does a third one that is chosen before the second has loaded
+    close();
+    await choose('Dials');
+    await choose('Ocean');
+    await expect(machine).not.toHaveAttribute('data-playing');
+    open();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    await expect(play).toHaveAttribute('aria-pressed', 'true');
+    expect(asked).toHaveLength(new Set(asked).size);
+
+    // A track that was stopped while it was loading stays silent
+    await play.click();
+    close();
+    await choose('Insider');
+    await play.click();
+    await play.click();
+    const loaded = page.waitForResponse('**/insider/bd.wav');
+    open();
+    await loaded;
+    await page.waitForTimeout(500);
+    await expect(machine).not.toHaveAttribute('data-playing');
+    await expect(play).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('map can be dragged while the track loads', async ({ page }) => {
+    const machine = page.locator('.machine');
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    await page.route('**/*.wav', async (route) => {
+      await gate;
+      await route.continue();
+    });
+    const map = machine.getByRole('slider', { name: 'Position in the song' });
+    await machine.locator('.play').click();
+    await expect(machine).toHaveAttribute('data-loading', '');
+    await map.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    const box = (await map.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    const loaded = page.waitForResponse('**/electrostatic/bd.wav');
+    open();
+    await loaded;
+    await page.waitForTimeout(500);
+    // It is silent until the map is let go
+    await expect(machine).not.toHaveAttribute('data-playing');
+    await page.mouse.up();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    const middle = `${String(Math.floor(song.bars / 2) + 1).padStart(3, '0')}/${last}`;
+    await expect(machine.locator('output')).toHaveText(middle);
+  });
+
+  test('tells that the sound did not start until it does', async ({ page }) => {
+    const machine = page.locator('.machine');
+    const play = machine.locator('.play');
+    const message = () =>
+      machine.locator('.about').evaluate((about) => getComputedStyle(about, '::after').content);
+    await page.setViewportSize({ width: 1366, height: 900 });
+    const height = () => machine.locator('.transport').evaluate((row) => row.clientHeight);
+    const before = await height();
+    await page.route('**/electrostatic/bd.wav', (route) => route.abort());
+    await play.click();
+    await expect(machine).toHaveAttribute('data-failed', '');
+    expect(await height()).toBe(before);
+    await expect(machine).not.toHaveAttribute('data-loading');
+    await expect(play).toHaveAttribute('aria-pressed', 'false');
+    expect(await message()).toContain('Sound did not start');
+
+    // The next press loads the samples again
+    await page.unroute('**/electrostatic/bd.wav');
+    await play.click();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    await expect(machine).not.toHaveAttribute('data-failed');
+    expect(await message()).not.toContain('Sound did not start');
+  });
+
+  test('tells that the sound did not start in a browser without Web Audio', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.addInitScript(() => Reflect.deleteProperty(window, 'AudioContext'));
+    await page.reload();
+    const machine = page.locator('.machine');
+    await machine.locator('.play').click();
+    await expect(machine).toHaveAttribute('data-failed', '');
+    await expect(machine.locator('.play')).toHaveAttribute('aria-pressed', 'false');
+    expect(errors).toEqual([]);
+  });
+
+  test('shows that the song has stopped when the browser suspends the sound', async ({ page }) => {
+    // Keeps the context of the player, so that the test can suspend it as a phone call does
+    await page.addInitScript(() => {
+      window.AudioContext = class extends AudioContext {
+        constructor(options?: AudioContextOptions) {
+          super(options);
+          Object.assign(window, { sound: this });
+        }
+      };
+    });
+    await page.reload();
+    const sound = (to: 'suspend' | 'resume') =>
+      page.evaluate((name) => (window as unknown as { sound: AudioContext }).sound[name](), to);
+    const machine = page.locator('.machine');
+    const play = machine.locator('.play');
+    const stopped = async () => {
+      await expect(machine).not.toHaveAttribute('data-playing');
+      await expect(machine).not.toHaveAttribute('data-loading');
+      await expect(play).toHaveAttribute('aria-pressed', 'false');
+    };
+    await play.click();
+    await expect(machine).toHaveAttribute('data-playing', '');
+
+    // One press brings the sound back, from the bar that was chosen meanwhile
+    await sound('suspend');
+    await stopped();
+    await machine.getByRole('slider', { name: 'Position in the song' }).focus();
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowLeft');
+    await stopped();
+    await play.click();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    await expect(play).toHaveAttribute('aria-pressed', 'true');
+    await expect(machine.locator('output')).toHaveText(`${last}/${last}`, { timeout: 8000 });
+
+    // The song goes on by itself when the browser gives the sound back, also as another track
+    await sound('suspend');
+    await stopped();
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Europa' }).click();
+    await stopped();
+    await sound('resume');
+    await expect(machine).toHaveAttribute('data-playing', '');
+    await expect(machine.locator('[data-deck="europa"] .now')).toHaveCount(10);
+
+    // Or when the page is seen again
+    await sound('suspend');
+    await stopped();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(machine).toHaveAttribute('data-playing', '');
+
+    // A song that was stopped stays so
+    await play.click();
+    await sound('suspend');
+    await sound('resume');
+    await page.waitForTimeout(300);
+    await stopped();
+  });
+
+  // Around these widths the row of the player or the machines beside each other have the least room
+  for (const width of [320, 390, 720, 765, 940, 960, 1120, 1200, 1360, 1366, 1440, 1500, 1650, 1880]) {
+    test(`names of the tracks and the buttons of the machines fit at ${width} px`, async ({ page }) => {
+      const machine = page.locator('.machine');
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(() => document.fonts.ready);
+      const name = machine.locator('.chosen .name');
+      const letters = () => name.evaluate((element) => getComputedStyle(element).fontSize);
+      const atFirst = await letters();
+      const wrong = await machine.evaluate((root) => {
+        const found: string[] = [];
+        const name = root.querySelector('.chosen .name')!;
+        const check = (when: string) => {
+          if (name.scrollWidth > name.clientWidth) found.push(`${when}: the name is cut`);
+          for (const button of root.querySelectorAll('.deck:not([hidden]) :is(.wave, .switch)')) {
+            const inner = button.getBoundingClientRect();
+            const outer = button.closest('.unit')!.getBoundingClientRect();
+            const inside =
+              inner.left >= outer.left && inner.right <= outer.right && inner.bottom <= outer.bottom;
+            if (!inside || button.scrollWidth > button.clientWidth) {
+              found.push(`${when}: ${button.textContent!.trim()}`);
+            }
+          }
+        };
+        check('at first');
+        for (const mixers of [true, false]) {
+          root.toggleAttribute('data-mixers', mixers);
+          for (const option of root.querySelectorAll<HTMLElement>('[role="option"]')) {
+            option.click();
+            check(`${option.textContent!.trim()}${mixers ? ' with mixers' : ''}`);
+          }
+        }
+        root.querySelector<HTMLElement>('[role="option"]')!.click();
+        return found;
+      });
+      expect(wrong).toEqual([]);
+      // The first track looks the same when the page opens and when it is chosen
+      expect(await letters()).toBe(atFirst);
+    });
+  }
+
+  test('every sound of the JP-8000 can be chosen with the mouse', async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    const machine = page.locator('.machine');
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Last Barrel' }).click();
+    const fifth = machine.locator('[data-deck="lastbarrel"]').getByRole('button', { name: 'Fifth' });
+    await fifth.click({ timeout: 3000 });
+    await expect(fifth).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('master bus has a compressor, a tape and a noise reduction for every track', async ({ page }) => {
