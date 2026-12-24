@@ -415,6 +415,61 @@ for (const { path, data } of pages.filter(({ data }) => data.gallery?.length)) {
       await expect(canvas).toHaveCount(0);
     });
 
+    test('shows a touched photo in the EGA colours until another one is touched', async ({
+      browser,
+      baseURL,
+    }) => {
+      const context = await browser.newContext({
+        baseURL,
+        viewport: { width: 390, height: 700 },
+        hasTouch: true,
+        isMobile: true,
+      });
+      const page = await context.newPage();
+      await page.goto(path);
+      const canvas = page.locator('.gallery canvas');
+      const links = page.locator('.gallery a');
+      const dialog = page.getByRole('dialog');
+      for (const link of [links.nth(0), links.nth(1)]) {
+        await expect
+          .poll(() => link.locator('img').evaluate((el: HTMLImageElement) => el.naturalWidth))
+          .toBeGreaterThan(0);
+      }
+
+      // A tap opens the photo, and it is still in EGA graphics when the larger view closes
+      await links.nth(0).tap();
+      await expect(dialog).toBeVisible();
+      await expect(links.nth(0).locator('canvas')).toHaveCount(1);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      await expect(links.nth(0).locator('canvas')).toHaveCount(1);
+      // Nor does it change when something else is selected
+      await page.locator('nav a').first().focus();
+      await expect(links.nth(0).locator('canvas')).toHaveCount(1);
+
+      // A touch that scrolls the page turns the other photo into EGA graphics and does not open it
+      await links.nth(1).scrollIntoViewIfNeeded();
+      const box = (await links.nth(1).boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const before = await page.evaluate(() => scrollY);
+      const client = await context.newCDPSession(page);
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await expect(links.nth(1).locator('canvas')).toHaveCount(1);
+      for (let moved = 20; moved <= 200; moved += 20) {
+        await client.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x, y: y - moved }],
+        });
+      }
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(before);
+      await expect(dialog).toBeHidden();
+      await expect(links.nth(1).locator('canvas')).toHaveCount(1);
+      await expect(canvas).toHaveCount(1);
+      await context.close();
+    });
+
     test('opens photos in a larger view', async ({ page }) => {
       await page.goto(path);
       const dialog = page.getByRole('dialog');
