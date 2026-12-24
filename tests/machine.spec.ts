@@ -320,9 +320,7 @@ test.describe('Player', () => {
     await expect(mixer('drums').getByRole('slider', { name: 'Mixer Kick' })).toHaveValue('80');
     // The knobs are as large in every mixer: six fit, as the drum machine of Ocean has
     await expect(machine.locator('[data-deck="ocean"] [data-track="drums"] .mix .knob')).toHaveCount(6);
-    // The mixer is the bottom of the panel, in black on white, and has its name
-    await expect(bass.locator('.label')).toHaveText('Mix');
-    await expect(mixer('drums').locator('.label')).toHaveText('Mix');
+    // The mixer is the bottom of the panel, in black on white
     await expect(bass).toHaveCSS('background-color', 'rgb(242, 242, 238)');
     await expect(bass).toHaveCSS('color', 'rgb(0, 0, 0)');
     const bottom = (of: ReturnType<typeof bass.locator>) =>

@@ -194,9 +194,6 @@ const decks = songs.map((song) => {
                   </div>
                 )}
                 <div class="mix" role="group" aria-label="Mixer">
-                  <span class="label" aria-hidden="true">
-                    Mix
-                  </span>
                   <span class="vu" data-meter={track.id} aria-hidden="true" />
                   {track.sounds.map((sound) => (
                     <label class="knob">
@@ -273,9 +270,6 @@ const decks = songs.map((song) => {
                   ))}
                 </div>
                 <div class="mix" role="group" aria-label="Mixer">
-                  <span class="label" aria-hidden="true">
-                    Mix
-                  </span>
                   <span class="vu" data-meter={track.id} aria-hidden="true" />
                   {(Object.entries(MIX_KNOBS) as [keyof typeof MIX_KNOBS, string][]).map(([knob, name]) => (
                     <label class="knob">
@@ -1392,18 +1386,7 @@ const decks = songs.map((song) => {
     text-transform: uppercase;
   }
 
-  /* The name of the mixer is small in its bottom left corner, below the level meter and beside the names of the knobs */
-  .mix .label {
-    grid-row: 2;
-    grid-column: 1;
-    align-self: end;
-    color: inherit;
-    font-size: 0.8rem;
-    text-align: left;
-  }
-
   .mix .knob {
-    grid-row: 1 / span 2;
     gap: 0.2rem;
     font-size: 0.8rem;
   }
@@ -1424,8 +1407,6 @@ const decks = songs.map((song) => {
     --gaps: repeating-linear-gradient(to top, #000 0 3px, transparent 3px 4px);
 
     position: relative;
-    grid-row: 1;
-    grid-column: 1;
     width: 6px;
     height: 40px;
     margin: 6px 0.3rem 0 0.2rem;
