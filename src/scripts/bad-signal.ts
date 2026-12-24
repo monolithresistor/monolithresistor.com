@@ -4,6 +4,10 @@
 //
 // A wide image of several faces does not fit a narrow screen. There the picture changes from
 // one face to the next every few seconds, as if the channel changed, with a loss of signal.
+//
+// The band in the front page image is not quite still. At random times the one on the left
+// chomps his jaw, the one in the middle moves the hand with the microphone, and the one on the
+// right smiles and moves his fingers on the keys.
 
 // From dark to bright
 const ramp = ' .:-=+*#%@';
@@ -28,6 +32,8 @@ uniform vec2 crop;
 uniform float focus;
 uniform float cut;
 uniform float time;
+// How much each one moves, from 0 to 1: jaw, hand with the microphone, smile, fingers
+uniform vec4 moves;
 
 float random(vec2 seed) {
   vec3 p = fract(vec3(seed.xyx) * 0.1031);
@@ -35,9 +41,38 @@ float random(vec2 seed) {
   return fract((p.x + p.y) * p.z);
 }
 
+// The point of the image that is shown at a point of it, when the band moves. The places are
+// in pixels of the front page image, which is 2560 x 922.
+vec2 alive(vec2 at) {
+  vec2 p = at * vec2(2560.0, 922.0);
+
+  // The jaw drops below the teeth
+  float jaw = 1.0 - smoothstep(0.5, 1.0, length((p - vec2(468.0, 400.0)) / vec2(120.0, 95.0)));
+  p.y -= moves.x * 11.0 * jaw * smoothstep(345.0, 375.0, p.y);
+
+  // The fist and the microphone sway, up to the edge of the picture of the one in the middle
+  if (p.x <= 1634.0) {
+    float hand = 1.0 - smoothstep(60.0, 210.0, length(p - vec2(1490.0, 440.0)));
+    p -= moves.y * hand * vec2(sin(time * 2.3) * 4.0, cos(time * 3.1) * 7.0);
+    p.x = min(p.x, 1634.0);
+  }
+
+  // The corners of the mouth rise and move apart
+  vec2 mouth = p - vec2(2080.0, 405.0);
+  vec2 corner = vec2((abs(mouth.x) - 58.0) / 30.0, mouth.y / 35.0);
+  p -= moves.z * exp(-dot(corner, corner)) * vec2(sign(mouth.x) * 5.0, -9.0);
+
+  // A wave goes through the fingers on the keys, most at their tips
+  float fingers = smoothstep(1760.0, 1780.0, p.x) * (1.0 - smoothstep(1870.0, 1890.0, p.x));
+  fingers *= smoothstep(650.0, 740.0, p.y) * (1.0 - smoothstep(750.0, 775.0, p.y));
+  p.y -= moves.w * fingers * 5.0 * sin(time * 11.0 + p.x * 0.09);
+
+  return p / vec2(2560.0, 922.0);
+}
+
 float brightness(vec2 at) {
   // Same crop as object-fit: cover, around the face that is shown
-  vec3 color = texture2D(image, (at - 0.5) * crop + vec2(focus, 0.5)).rgb;
+  vec3 color = texture2D(image, alive((at - 0.5) * crop + vec2(focus, 0.5))).rgb;
   return (dot(color, vec3(0.3, 0.6, 0.1)) - 0.5) * 1.3 + 0.5;
 }
 
@@ -106,11 +141,37 @@ const drawGlyphs = () => {
 const TURN = 6;
 const CUT = 0.2;
 
+const between = (from: number, to: number) => from + Math.random() * (to - from);
+
+/**
+ * Something that happens for a few seconds at random times.
+ * @returns How much of it there is at a time in seconds, from 0 to 1. It starts and ends softly.
+ */
+const sometimes = (shortest: number, longest: number) => {
+  let from = between(1, 6);
+  let to = from + between(shortest, longest);
+  return (seconds: number) => {
+    // Also after a pause, such as when the page was hidden
+    if (seconds > to || seconds < from - 12) {
+      from = seconds + between(3, 10);
+      to = from + between(shortest, longest);
+    }
+    const edge = Math.min(Math.max(Math.min(seconds - from, to - seconds) / 0.4, 0), 1);
+    return edge * edge * (3 - 2 * edge);
+  };
+};
+
 /**
  * @param faces Where the faces are in the image, from 0 at its left edge to 1 at its right
  *   edge. They are shown in turn where less than half of the width of the image fits.
+ * @param alive The image is the one of the front page, where the band moves at random times
  */
-export const badSignal = async (canvas: HTMLCanvasElement, image: HTMLImageElement, faces: number[] = []) => {
+export const badSignal = async (
+  canvas: HTMLCanvasElement,
+  image: HTMLImageElement,
+  faces: number[] = [],
+  alive = false
+) => {
   const gl = canvas.getContext('webgl', { alpha: true, antialias: false });
   if (!gl) {
     return;
@@ -154,7 +215,9 @@ export const badSignal = async (canvas: HTMLCanvasElement, image: HTMLImageEleme
 
   const uniform = (name: string) => gl.getUniformLocation(program, name);
   const [size, crop, time] = [uniform('size'), uniform('crop'), uniform('time')];
-  const [focus, cut] = [uniform('focus'), uniform('cut')];
+  const [focus, cut, moves] = [uniform('focus'), uniform('cut'), uniform('moves')];
+  // From left to right: who chomps, who moves the microphone and who smiles and plays
+  const band = [sometimes(1.5, 3), sometimes(3, 6), sometimes(3, 6)];
   // The first one shown is the face nearest the middle, which the image without WebGL shows too
   const middle = faces.reduce(
     (best, face, index) => (Math.abs(face - 0.5) < Math.abs(faces[best] - 0.5) ? index : best),
@@ -192,6 +255,13 @@ export const badSignal = async (canvas: HTMLCanvasElement, image: HTMLImageEleme
     gl.uniform1f(cut, turns && (since < CUT || since > TURN - CUT) ? 1 : 0);
     if (face === undefined) delete canvas.dataset.face;
     else canvas.dataset.face = String(face);
+    // Reduced motion draws the time 0, when nobody has started yet
+    const [chomp, sway, play] = alive ? band.map((member) => member(now / 1000)) : [0, 0, 0];
+    // Three bites a second
+    gl.uniform4f(moves, chomp * (0.5 - 0.5 * Math.cos(now * 0.019)), sway, play, play);
+    const moving = [chomp, sway, play].flatMap((amount, member) => (amount > 0 ? [member] : []));
+    if (moving.length) canvas.dataset.moving = moving.join(' ');
+    else delete canvas.dataset.moving;
     gl.uniform1f(time, seconds);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
