@@ -607,6 +607,10 @@ const decks = songs.map((song) => {
     }
 
     async function play() {
+      // An iPhone takes the sound of a page for a ringtone, and its silent switch mutes it.
+      // A session of the playback type is music, which the switch leaves alone.
+      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+      if (session) session.type = 'playback';
       // Browsers let sound start only from a click
       context ??= new AudioContext({ latencyHint: 'interactive' });
       const resumed = context.resume();
