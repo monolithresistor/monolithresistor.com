@@ -5,6 +5,7 @@ import bringhere from '../data/bringhere.json';
 import dials from '../data/dials.json';
 import electrostatic from '../data/electrostatic.json';
 import europa from '../data/europa.json';
+import ocean from '../data/ocean.json';
 import trustmeiamdoctor from '../data/trustmeiamdoctor.json';
 
 export const STEPS = 16;
@@ -20,6 +21,8 @@ export const SOUNDS = {
     label: 'Sound',
     group: 'Sound',
     options: {
+      saw: 'Saw',
+      octave: 'Octave',
       pluck: 'Pluck',
       square: 'Square',
       supersaw: 'Supersaw',
@@ -41,6 +44,13 @@ export const SOUNDS = {
     group: 'Sound',
     options: { supersaw: 'Supersaw', pulse: 'Pulse', octave: 'Octave' },
   },
+  // The three waveforms of the sound chip of the Commodore 64
+  sid: { label: 'Wave', group: 'Waveform', options: { pulse: 'Pulse', saw: 'Saw', tri: 'Triangle' } },
+  piano: {
+    label: 'Sound',
+    group: 'Sound',
+    options: { digital: 'Digital', electric: 'Electric', house: 'House' },
+  },
   drums: { label: 'Kit', group: 'Kit', options: { tr909: 'TR-909', tr808: 'TR-808', tr606: 'TR-606' } },
 } as const;
 type Options<Voice extends keyof typeof SOUNDS> = keyof (typeof SOUNDS)[Voice]['options'];
@@ -53,6 +63,8 @@ export type Wave =
   | Options<'organ'>
   | Options<'vox'>
   | Options<'arp'>
+  | Options<'sid'>
+  | Options<'piano'>
   | Options<'drums'>;
 
 export const KNOB_NAMES = {
@@ -71,6 +83,8 @@ export const KNOB_NAMES = {
   comp: 'Comp',
   sub: 'Sub',
   bit: 'Bit',
+  pulse: 'PW',
+  rate: 'Arp',
 } as const;
 export type Knob = keyof typeof KNOB_NAMES;
 
@@ -88,6 +102,11 @@ export const VOICES = {
   arp: ['cutoff', 'resonance', 'attack', 'release', 'delay'],
   // A sampler for a loop of a guitar, with the filter of a DJ mixer
   guitar: ['cutoff', 'attack', 'release', 'comp', 'enhance'],
+  // The sound chip of the Commodore 64: it plays the notes of a chord one at a time, so fast
+  // that they are heard as a chord. PW is the width of its pulse wave.
+  sid: ['cutoff', 'resonance', 'pulse', 'rate', 'delay'],
+  // A synthesizer that plays a piano: every note is struck and fades
+  piano: ['bright', 'decay', 'release', 'chorus', 'delay'],
 } as const satisfies Record<string, readonly Knob[]>;
 
 /** What a knob that an instrument does not have is set to */
@@ -107,6 +126,8 @@ const FIXED: Record<Knob, number> = {
   enhance: 0,
   comp: 0,
   bit: 0,
+  pulse: 0,
+  rate: 0.57,
 };
 
 interface Base {
@@ -157,7 +178,7 @@ export interface MonoTrack extends Instrument {
 
 export interface PolyTrack extends Instrument {
   kind: 'poly';
-  voice: 'sampler' | 'strings' | 'organ' | 'vox' | 'arp' | 'guitar';
+  voice: 'sampler' | 'strings' | 'organ' | 'vox' | 'arp' | 'guitar' | 'sid' | 'piano';
   /** The notes of a chord are played one after another within its length, as an arpeggio */
   spread?: boolean;
   /** How late the odd steps are played, as a part of a step: 0.5 is halfway to the next one */
@@ -188,7 +209,7 @@ export interface Song {
   tracks: Track[];
 }
 
-export const songs = [electrostatic, europa, trustmeiamdoctor, bringhere, dials] as unknown as Song[];
+export const songs = [electrostatic, europa, trustmeiamdoctor, bringhere, dials, ocean] as unknown as Song[];
 
 /** Length of a sixteenth note in seconds */
 export const stepLength = (song: Song) => 60 / song.bpm / 4;
@@ -378,6 +399,7 @@ const LEVELS: Partial<Record<Wave, number>> = {
   reso: 0.96,
   pulse: 1.64,
   choir: 1.91,
+  octave: 0.5,
 };
 
 /** Loudness of the sub of the bass when its knob is fully open */
@@ -385,6 +407,13 @@ const SUB = 1.6;
 
 /** Sounds of the lead that are held and glide slowly from note to note, where the others are plucked */
 const SMOOTH: Wave[] = ['soft', 'sine', 'hollow'];
+/** Sounds of the lead that are struck like the plucked ones, and then stay as loud as the smooth ones */
+const HELD: Wave[] = ['saw', 'octave'];
+/**
+ * How many times quieter those two go into the drive. Their bright, thin waves are not the
+ * same above and below the middle, and the drive would turn that into a thump on every note.
+ */
+const CLEAN = 3.5;
 
 const frequencyOf = (note: number) => 440 * 2 ** ((note - 69) / 12);
 const softClip = new Float32Array(1025).map((_, index) => Math.tanh((index / 512 - 1) * 2.5));
@@ -447,6 +476,8 @@ function createStrip(
 
   /** Cents that a sound adds to the cutoff */
   let bias = 0;
+  /** How much louder a sound is made after the drive, which it enters that much quieter */
+  let makeup = 1;
 
   function targets(key: Knob | 'on', amount: number): [AudioParam, number][] {
     if (key === 'on') return [[power.gain, amount]];
@@ -464,7 +495,7 @@ function createStrip(
       const gain = 0.35 + amount * 5;
       return [
         [drive.gain, gain],
-        [volume.gain, (track.gain * 1.5) / Math.tanh(Math.min(3, gain * 1.2))],
+        [volume.gain, (makeup * track.gain * 1.5) / Math.tanh(Math.min(3, gain * 1.2))],
       ];
     }
     return [];
@@ -494,7 +525,13 @@ function createStrip(
     set('cutoff', values.cutoff);
   }
 
-  return { input: filters[0], amplifier, envelope, values, sources, set, follow, tilt };
+  /** Makes up for a sound that goes into the drive quieter than the others, to stay clean */
+  function boost(times: number) {
+    makeup = times;
+    set('drive', values.drive);
+  }
+
+  return { input: filters[0], amplifier, envelope, values, sources, set, follow, tilt, boost };
 }
 
 /** A synthesizer that plays one note at a time: the bass machines and the leads */
@@ -546,6 +583,22 @@ function createMono(
   for (const oscillator of extras) oscillator.connect(wide);
   wide.connect(strip.input);
 
+  // The octave sound of the lead: one more sawtooth wave, an octave below the two
+  const deep = new GainNode(context, { gain: 0 });
+  const lows =
+    track.voice === 'lead'
+      ? [new OscillatorNode(context, { type: 'sawtooth', frequency: 82, detune: -1200 })]
+      : [];
+  for (const oscillator of lows) oscillator.connect(deep);
+  // The saw and the octave sound are thin: the lowest part of their notes is taken away, as in
+  // the recordings they were measured from
+  const thin = new BiquadFilterNode(context, { type: 'highpass', frequency: 10, Q: 0.7 });
+  // The octave sound is also brighter than a sawtooth wave
+  const air = new BiquadFilterNode(context, { type: 'highshelf', frequency: 1500, gain: 0 });
+  deep.connect(thin).connect(air).connect(strip.input);
+  /** Every oscillator that follows the pitch of the note */
+  const pitched = () => [...oscillators, modulator, ...extras, ...lows];
+
   // Sounds that are neither a plain waveform nor made by FM, as the loudness of their overtones.
   // The soft one is the lead of Trust Me I Am Doctor as it was measured from the recording.
   const tables: Partial<Record<Wave, PeriodicWave>> = {
@@ -565,6 +618,18 @@ function createMono(
       context.currentTime,
       0.015
     );
+    deep.gain.setTargetAtTime(
+      wave === 'octave' ? ((LEVELS.octave ?? 1) * 1.3) / CLEAN : 0,
+      context.currentTime,
+      0.015
+    );
+    if (track.voice === 'lead') strip.boost(HELD.includes(wave) ? CLEAN : 1);
+    thin.frequency.setTargetAtTime(
+      wave === 'octave' ? 380 : wave === 'saw' && track.voice === 'lead' ? 280 : 10,
+      context.currentTime,
+      0.015
+    );
+    air.gain.setTargetAtTime(wave === 'octave' ? 8 : 0, context.currentTime, 0.015);
     for (const oscillator of oscillators) {
       const table = wave === 'perc' ? organ : tables[wave];
       if (table) oscillator.setPeriodicWave(table);
@@ -586,11 +651,11 @@ function createMono(
         : wave === 'square'
           ? 0.7
           : 1.4
-      : (LEVELS[wave] ?? 1) / tunings.length;
+      : (LEVELS[wave] ?? 1) / tunings.length / (track.voice === 'lead' && HELD.includes(wave) ? CLEAN : 1);
   shape.gain.value = evened(sound);
   for (const oscillator of oscillators) oscillator.connect(shape);
-  shape.connect(strip.input);
-  for (const oscillator of [...oscillators, modulator, ...subs, ...extras]) oscillator.start();
+  shape.connect(track.voice === 'lead' ? thin : strip.input);
+  for (const oscillator of [...pitched(), ...subs]) oscillator.start();
 
   const patternAt = (at: number) => track.patterns[track.order[Math.floor(at / STEPS)]];
 
@@ -622,13 +687,12 @@ function createMono(
 
       if (slide) {
         // The pitch glides and the note is not struck again
-        for (const oscillator of [...oscillators, modulator, ...extras]) {
+        for (const oscillator of pitched()) {
           oscillator.frequency.setTargetAtTime(frequency, time, SMOOTH.includes(sound) ? 0.035 : 0.02);
         }
         for (const oscillator of subs) oscillator.frequency.setTargetAtTime(below(frequency), time, 0.02);
       } else {
-        for (const oscillator of [...oscillators, modulator, ...extras])
-          oscillator.frequency.setValueAtTime(frequency, time);
+        for (const oscillator of pitched()) oscillator.frequency.setValueAtTime(frequency, time);
         for (const oscillator of subs) oscillator.frequency.setValueAtTime(below(frequency), time);
         if (sound === 'fm') {
           modulation.gain.setValueAtTime(frequency * (accent ? 4.5 : 3.2), time);
@@ -637,11 +701,20 @@ function createMono(
         if (track.voice === 'lead') {
           // Struck and then fading, however long the note is held
           envelope.offset.setValueAtTime(1, time);
-          envelope.offset.setTargetAtTime(0, time, 0.1 + values.decay * 0.5);
+          // The filter of the held saw closes slowly, over the whole of a long note
+          envelope.offset.setTargetAtTime(0, time, (0.1 + values.decay * 0.5) * (sound === 'saw' ? 2.5 : 1));
           // The supersaw and the square wave stay louder after the strike than the pluck
           amplifier.gain.setTargetAtTime(1, time, 0.003);
           amplifier.gain.setTargetAtTime(
-            SMOOTH.includes(sound) ? 0.85 : sound === 'supersaw' ? 0.5 : sound === 'square' ? 0.3 : 0.1,
+            SMOOTH.includes(sound)
+              ? 0.85
+              : HELD.includes(sound)
+                ? 0.8
+                : sound === 'supersaw'
+                  ? 0.5
+                  : sound === 'square'
+                    ? 0.3
+                    : 0.1,
             time + 0.015,
             0.12 + values.decay * 1.1
           );
@@ -655,8 +728,7 @@ function createMono(
     },
 
     stop(time) {
-      for (const source of [...oscillators, modulator, ...subs, ...extras, vibrato, ...strip.sources])
-        source.stop(time);
+      for (const source of [...pitched(), ...subs, vibrato, ...strip.sources]) source.stop(time);
     },
   };
 }
@@ -678,6 +750,10 @@ function createPoly(
   // the upper middle and adds overtones there
   const synthesized = !track.sample;
   const arp = track.voice === 'arp';
+  const sid = track.voice === 'sid';
+  const piano = track.voice === 'piano';
+  // Instruments whose filter has a cutoff knob of its own, where the others have a brightness knob
+  const filtered = arp || sid;
   const shelf = new BiquadFilterNode(context, { type: 'highshelf', frequency: 2500 });
   const presence = new BiquadFilterNode(context, { type: 'peaking', frequency: 3600, Q: 0.7 });
   const exciter = new GainNode(context, { gain: 0 });
@@ -711,7 +787,8 @@ function createPoly(
     return lfo;
   });
   const chorus = (amount: number) => amount * 0.85;
-  wet.gain.value = chorus(values.chorus);
+  // The sound chip of the Commodore 64 has one channel and no effects
+  wet.gain.value = sid ? 0 : chorus(values.chorus);
 
   // The choir: the sound goes through narrow filters where a voice that sings "aah" is loudest,
   // and a soft one that keeps the body of the notes
@@ -800,7 +877,104 @@ function createPoly(
   for (const key of ['bright', 'enhance', 'comp', 'bit'] as const) {
     for (const [parameter, target] of tone(key, values[key])) parameter.value = target;
   }
-  if (synthesized && !arp) strip.set('cutoff', values.bright);
+  if (synthesized && !filtered) strip.set('cutoff', values.bright);
+
+  // The pulse wave of the sound chip, by how much of each cycle it is high. Half is a square wave.
+  const pulses = new Map<number, PeriodicWave>();
+  function pulseOf(duty: number) {
+    const key = Math.round(duty * 100);
+    if (!pulses.has(key)) {
+      const real = new Float32Array(65).map((_, index) =>
+        index ? Math.sin((index * Math.PI * key) / 100) / index : 0
+      );
+      pulses.set(key, context.createPeriodicWave(real, new Float32Array(65)));
+    }
+    return pulses.get(key)!;
+  }
+
+  /**
+   * A chord of the sound chip: one oscillator that jumps from note to note of the chord, as
+   * fast as the Arp knob says. The original changes note on every frame of the television.
+   */
+  function playChip(notes: number[], time: number, last: number, velocity: number) {
+    const tick = 1 / (12.5 * 2 ** (values.rate * 3));
+    const oscillator = new OscillatorNode(context, { frequency: frequencyOf(notes[0]) });
+    if (sound === 'saw') oscillator.type = 'sawtooth';
+    else if (sound === 'tri') oscillator.type = 'triangle';
+    else oscillator.setPeriodicWave(pulseOf(0.5 - values.pulse * 0.42));
+    const end = last + 0.2;
+    for (let count = 1; time + count * tick < end; count += 1) {
+      oscillator.frequency.setValueAtTime(frequencyOf(notes[count % notes.length]), time + count * tick);
+    }
+    // A triangle wave is much quieter than the other two
+    const level = 0.07 * velocity * (sound === 'tri' ? 1.9 : sound === 'saw' ? 1.15 : 1);
+    const gain = new GainNode(context, { gain: 0 });
+    gain.gain.setValueAtTime(0, time);
+    gain.gain.linearRampToValueAtTime(level, time + 0.008);
+    gain.gain.setTargetAtTime(0, last, 0.022);
+    oscillator.connect(gain).connect(mix);
+    oscillator.start(time);
+    oscillator.stop(end);
+    ring(oscillator);
+  }
+
+  // The pianos, as the loudness of the overtones of the body of a note and of its strike.
+  // The digital one is the piano of Ocean as it was measured from the recording.
+  const pianos: Partial<Record<Wave, { body: PeriodicWave; strike: PeriodicWave; hard: number }>> = {
+    digital: {
+      body: waveOf(context, [1, 0.4, 0.15, 0.08, 0.1, 0.04, 0.02]),
+      strike: waveOf(
+        context,
+        [0, 0, 0.3, 0.2, 0.35, 0.25, 0.25, 0.2, 0.15, 0.1, 0.08, 0.06, 0.1, 0.05, 0.08]
+      ),
+      hard: 0.4,
+    },
+    // An electric piano: a soft note, and a bell high above it when it is struck
+    electric: {
+      body: waveOf(context, [1, 0.14, 0.05, 0.02]),
+      strike: waveOf(context, [0, 0, 0, 0, 0, 0, 0.35, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0.15]),
+      hard: 0.45,
+    },
+    // The bright, hard piano of house music
+    house: {
+      body: waveOf(context, [1, 0.75, 0.55, 0.42, 0.34, 0.26, 0.2, 0.16, 0.12, 0.1, 0.08, 0.06]),
+      strike: waveOf(
+        context,
+        Array.from({ length: 24 }, (_, index) => (index < 3 ? 0 : 0.5 / (1 + index * 0.15)))
+      ),
+      hard: 0.9,
+    },
+  };
+
+  /** A note of the piano: struck, then fading for as long as it is held, the high notes faster */
+  function playKey(note: number, time: number, last: number, velocity: number) {
+    const { body, strike, hard } = pianos[sound] ?? pianos.digital!;
+    const quick = 2 ** ((60 - note) / 24);
+    const fade = (0.12 + values.decay * 1.3) * quick;
+    const release = 0.03 + values.release * 0.5;
+    const level = 0.11 * velocity;
+    const end = Math.max(last, time + 0.03);
+    const layers: [PeriodicWave, number, number, number[]][] = [
+      [body, level, fade, [-2.5, 2.5]],
+      [strike, level * hard, (0.05 + values.decay * 0.16) * quick, [0]],
+    ];
+    for (const [wave, loudness, falls, tunings] of layers) {
+      const gain = new GainNode(context, { gain: 0 });
+      gain.gain.setValueAtTime(0, time);
+      gain.gain.linearRampToValueAtTime(loudness / tunings.length, time + 0.004);
+      gain.gain.setTargetAtTime(0, time + 0.004, falls);
+      gain.gain.setTargetAtTime(0, end, release);
+      gain.connect(mix);
+      for (const detune of tunings) {
+        const oscillator = new OscillatorNode(context, { frequency: frequencyOf(note), detune });
+        oscillator.setPeriodicWave(wave);
+        oscillator.connect(gain);
+        oscillator.start(time);
+        oscillator.stop(end + release * 6);
+        ring(oscillator);
+      }
+    }
+  }
 
   function playLoop(bar: number, time: number) {
     const { file, bars, from } = track.sample!;
@@ -831,7 +1005,7 @@ function createPoly(
     set(key, value) {
       strip.set(key, value);
       // The brightness of a synthesizer is its filter
-      if (key === 'bright' && synthesized && !arp) strip.set('cutoff', value);
+      if (key === 'bright' && synthesized && !filtered) strip.set('cutoff', value);
       if (key === 'chorus') wet.gain.setTargetAtTime(chorus(Number(value)), context.currentTime, 0.015);
       for (const [parameter, target] of tone(key, Number(value))) {
         parameter.setTargetAtTime(target, context.currentTime, 0.015);
@@ -877,6 +1051,14 @@ function createPoly(
         : (organ ? 0.004 : 0.02) + values.attack * 0.6 * (choir ? 1.6 : 1) + (choir ? 0.06 : 0);
       const release = arp ? 0.012 + values.release * 0.3 : 0.04 + values.release * 0.6;
       const notes = track.chords[pattern.c[index] - 1];
+      if (sid) {
+        playChip(notes, time, last, velocity);
+        return;
+      }
+      if (piano) {
+        for (const note of notes) playKey(note, time, last, velocity);
+        return;
+      }
       // The oscillators of each note: the two of the string machine a little apart, three rows
       // of singers, or the seven saws of a supersaw as five
       const stack = choir
