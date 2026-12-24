@@ -188,6 +188,11 @@ export interface PolyTrack extends Instrument {
   voice: 'sampler' | 'strings' | 'organ' | 'vox' | 'arp' | 'guitar' | 'sid' | 'piano';
   /** The notes of a chord are played one after another within its length, as an arpeggio */
   spread?: boolean;
+  /**
+   * The sound chip plays the notes of a chord together, one on each of its three voices, where
+   * it otherwise plays them one at a time
+   */
+  together?: boolean;
   /** How late the odd steps are played, as a part of a step: 0.5 is halfway to the next one */
   swing?: number;
   /**
@@ -1093,7 +1098,8 @@ function createPoly(
       const release = arp ? 0.012 + values.release * 0.3 : 0.04 + values.release * 0.6;
       const notes = track.chords[pattern.c[index] - 1];
       if (sid) {
-        playChip(notes, time, last, velocity);
+        if (track.together) for (const note of notes) playChip([note], time, last, velocity);
+        else playChip(notes, time, last, velocity);
         return;
       }
       if (piano) {
