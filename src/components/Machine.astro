@@ -1833,4 +1833,14 @@ const decks = songs.map((song) => {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
+
+  /*
+   * On the widest screens there are as many machines side by side as fit, and the rest go on
+   * the next row. A song with few machines still fills the row.
+   */
+  @container (min-width: 64rem) {
+    .units {
+      grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    }
+  }
 </style>
