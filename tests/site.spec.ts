@@ -299,6 +299,43 @@ test.describe('site', () => {
     expect(loaded).toEqual(expect.arrayContaining(['Concert One', 'Jersey 10', 'VT323']));
     expect(thirdParty).toEqual([]);
   });
+
+  for (const { path } of pages) {
+    test(`text of ${path} stays in place when the fonts load`, async ({ page }) => {
+      // The fonts wait until the page has been drawn without them
+      let release = () => {};
+      let painted = Promise.resolve();
+      await page.route(/\.woff2?$/, async (route) => {
+        await painted;
+        await route.continue();
+      });
+      for (const width of [390, 1400]) {
+        painted = new Promise((resolve) => (release = resolve));
+        await page.setViewportSize({ width, height: 850 });
+        await page.goto(path, { waitUntil: 'domcontentloaded' });
+        await expect
+          .poll(() => page.evaluate(() => performance.getEntriesByName('first-contentful-paint').length))
+          .toBe(1);
+        expect(await page.evaluate(() => document.fonts.check('20px VT323'))).toBe(false);
+        release();
+        await expect.poll(() => page.evaluate(() => document.fonts.check('20px VT323'))).toBe(true);
+        const shift = await page.evaluate(async () => {
+          await document.fonts.ready;
+          return new Promise<number>((resolve) => {
+            let sum = 0;
+            new PerformanceObserver((list) => {
+              for (const entry of list.getEntries()) {
+                sum += (entry as PerformanceEntry & { value: number }).value;
+              }
+            }).observe({ type: 'layout-shift', buffered: true });
+            setTimeout(() => resolve(sum), 300);
+          });
+        });
+        // Up to 0.1 is considered good
+        expect(shift, `${width} px`).toBeLessThan(0.1);
+      }
+    });
+  }
 });
 
 for (const { path, data } of pages.filter(({ data }) => data.players?.length)) {

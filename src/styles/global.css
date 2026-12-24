@@ -1,10 +1,46 @@
+/* Shown until the fonts of the site have loaded. They take the same room, so that nothing moves
+   when the font changes. size-adjust is the width of the site's font divided by that of the
+   fallback, and the ascent and descent are those of the site's font divided by size-adjust.
+   Impact would look closer, but phones do not have it. */
+
+/* The letters of VT323 are 0.4em wide, and those of all of these 0.6em */
+@font-face {
+  font-family: 'VT323 Fallback';
+  src: local('Courier New'), local('Liberation Mono'), local('Droid Sans Mono');
+  size-adjust: 66.66%;
+  ascent-override: 120%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+}
+
+/* These two are not monospaced, so size-adjust is the average of the capitals in the menu and the headings */
+@font-face {
+  font-family: 'Concert One Fallback';
+  src:
+    local('Arial Bold'), local('Liberation Sans Bold'), local('Roboto Bold'), local('Arial'), local('Roboto');
+  size-adjust: 77.6%;
+  ascent-override: 126.2%;
+  descent-override: 25.8%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Jersey 10 Fallback';
+  src:
+    local('Arial Bold'), local('Liberation Sans Bold'), local('Roboto Bold'), local('Arial'), local('Roboto');
+  size-adjust: 61.5%;
+  ascent-override: 130.7%;
+  descent-override: 43.6%;
+  line-gap-override: 0%;
+}
+
 :root {
   --black: #000;
   --white: #f2f2ee;
 
-  --font-text: 'VT323', 'Courier New', monospace;
-  --font-menu: 'Concert One', Impact, sans-serif;
-  --font-heading: 'Jersey 10', Impact, sans-serif;
+  --font-text: 'VT323', 'VT323 Fallback', 'Courier New', monospace;
+  --font-menu: 'Concert One', 'Concert One Fallback', Impact, sans-serif;
+  --font-heading: 'Jersey 10', 'Jersey 10 Fallback', Impact, sans-serif;
 
   --grey: #1c1c1c;
 
