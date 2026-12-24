@@ -368,9 +368,15 @@ const decks = songs.map((song) => {
     type Deck = ReturnType<typeof mount>;
     const decks = new Map(songs.map((song) => [song.id, mount(song)]));
     const samples = new Map<string, Samples>();
+    // The samples on their way, so that another press of the button does not load them again
+    const loading = new Map<string, Promise<void>>();
     let deck = decks.get(songs[0].id)!;
     let context: AudioContext | undefined;
     let engine: Engine | undefined;
+    // Whether the song should play. The engine is made only when the samples have loaded.
+    let wanted = false;
+    // The deck whose map is dragged. The song is silent meanwhile.
+    let held: Deck | undefined;
     let timer = 0;
     let request = 0;
     // The bar where the song starts or is, and the step shown on the screen
@@ -716,6 +722,12 @@ const decks = songs.map((song) => {
       });
     }
 
+    function showState() {
+      root!.toggleAttribute('data-playing', Boolean(engine));
+      root!.toggleAttribute('data-loading', wanted && !engine && held !== deck);
+      playButton.setAttribute('aria-pressed', String(wanted));
+    }
+
     function start() {
       const loaded = samples.get(deck.song.id);
       if (!context || !loaded) return;
@@ -733,19 +745,18 @@ const decks = songs.map((song) => {
       startTime = context.currentTime + 0.06;
       pump();
       timer = window.setInterval(pump, 25);
-      root!.dataset.playing = '';
-      playButton.setAttribute('aria-pressed', 'true');
       request = requestAnimationFrame(frame);
+      showState();
     }
 
-    function stop() {
+    /** Ends the sound, also when the song goes on in a moment */
+    function silence() {
       clearInterval(timer);
       // Or it would go on beside that of the next start
       cancelAnimationFrame(request);
       engine?.stop();
       engine = undefined;
-      delete root!.dataset.playing;
-      playButton.setAttribute('aria-pressed', 'false');
+      showState();
       levels.fill(0);
       for (const peak of peaks) peak.level = 0;
       tops.fill(0);
@@ -753,42 +764,66 @@ const decks = songs.map((song) => {
       drawMeters();
     }
 
+    function stop() {
+      wanted = false;
+      silence();
+    }
+
+    /** Starts the song if it should play and nothing keeps it silent */
+    function proceed() {
+      if (wanted && !engine && held !== deck) start();
+      showState();
+    }
+
+    function load(context: AudioContext, song: Song) {
+      let loaded = loading.get(song.id);
+      if (!loaded) {
+        loaded = loadSamples(context, song).then((ready) => void samples.set(song.id, ready));
+        loading.set(song.id, loaded);
+        // The next press tries again
+        loaded.catch(() => loading.delete(song.id));
+      }
+      return loaded;
+    }
+
     async function play() {
+      wanted = true;
+      showState();
       // An iPhone takes the sound of a page for a ringtone, and its silent switch mutes it.
       // A session of the playback type is music, which the switch leaves alone.
       const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
       if (session) session.type = 'playback';
       // Browsers let sound start only from a click
       context ??= new AudioContext({ latencyHint: 'interactive' });
-      const resumed = context.resume();
       const { song } = deck;
       try {
-        if (!samples.has(song.id)) samples.set(song.id, await loadSamples(context, song));
-        await resumed;
+        await Promise.all([load(context, song), context.resume()]);
       } catch {
+        // Nobody waits for a track that was stopped or changed while it was loading
+        if (!wanted || deck.song !== song) return;
+        stop();
         root!.dataset.failed = '';
         return;
       }
-      // Another track may have been chosen while the samples of this one were loading
-      if (!engine && deck.song === song) start();
+      proceed();
     }
 
     function seek(to: number) {
       bar = Math.min(deck.song.bars - 1, Math.max(0, to));
       const playing = Boolean(engine);
-      if (playing) stop();
+      if (playing) silence();
       drawStep(-1);
       deck.played.style.width = `${(bar / deck.song.bars) * 100}%`;
       drawBar();
       if (playing) start();
     }
 
-    /** Changes the track. It starts from its beginning, and goes on playing if the last one played. */
+    /** Changes the track. It starts from its beginning, and plays if the last one played or was loading. */
     function select(song: Song) {
       if (song === deck.song) return;
-      const playing = Boolean(engine);
-      if (playing) stop();
+      if (engine) silence();
       drawStep(-1);
+      held = undefined;
       deck.deck.hidden = true;
       deck = decks.get(song.id)!;
       deck.deck.hidden = false;
@@ -797,10 +832,10 @@ const decks = songs.map((song) => {
       showTempo();
       playButton.querySelector('.visually-hidden')!.textContent = `Play ${song.title}`;
       seek(0);
-      if (playing) void play();
+      if (wanted) void play();
     }
 
-    playButton.addEventListener('click', () => (engine ? stop() : void play()));
+    playButton.addEventListener('click', () => (wanted ? stop() : void play()));
 
     // The tempo, which can be changed in a song that has a slowest and a fastest tempo
     const tempo = root.querySelector<HTMLElement>('.tempo')!;
@@ -942,16 +977,16 @@ const decks = songs.map((song) => {
         return Math.floor(((event.clientX - box.left) / box.width) * song.bars);
       };
       // The song is silent while its map is dragged, and goes on from where it is let go
-      let resumes = false;
       slider.addEventListener('pointerdown', (event) => {
         slider.setPointerCapture(event.pointerId);
-        resumes ||= Boolean(engine);
-        if (engine) stop();
+        held = own;
+        if (engine) silence();
         seek(barAt(event));
+        showState();
       });
       slider.addEventListener('lostpointercapture', () => {
-        if (resumes && !engine && own === deck) start();
-        resumes = false;
+        if (held === own) held = undefined;
+        proceed();
       });
       slider.addEventListener('pointermove', (event) => {
         if (slider.hasPointerCapture(event.pointerId) && barAt(event) !== bar) seek(barAt(event));
@@ -1121,6 +1156,23 @@ const decks = songs.map((song) => {
 
   [aria-pressed='true'] > .icon {
     clip-path: none;
+  }
+
+  /* The samples of the track are loading */
+  [data-loading] .icon {
+    opacity: 0.25;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    [data-loading] .icon {
+      animation: loading 0.5s steps(2, jump-none) infinite alternate;
+    }
+  }
+
+  @keyframes loading {
+    from {
+      opacity: 1;
+    }
   }
 
   .title {

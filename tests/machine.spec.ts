@@ -368,6 +368,95 @@ test.describe('Player', () => {
     await expect(machine).not.toHaveAttribute('data-playing');
   });
 
+  test('a track that is loading can be stopped or changed, and its samples load once', async ({ page }) => {
+    const machine = page.locator('.machine');
+    const play = machine.locator('.play');
+    const choose = async (name: string) => {
+      await machine.getByRole('combobox', { name: 'Track' }).click();
+      await machine.getByRole('option', { name, exact: true }).click();
+    };
+    // The samples wait until the test lets them through
+    const asked: string[] = [];
+    let open = () => {};
+    let gate = Promise.resolve();
+    const close = () => (gate = new Promise((resolve) => (open = resolve)));
+    await page.route(/\.(wav|flac)$/, async (route) => {
+      asked.push(new URL(route.request().url()).pathname);
+      await gate;
+      await route.continue();
+    });
+
+    // The button shows at once that it was pressed, and another press takes it back
+    close();
+    await play.click();
+    await expect(play).toHaveAttribute('aria-pressed', 'true');
+    await expect(machine).toHaveAttribute('data-loading', '');
+    await expect(machine).not.toHaveAttribute('data-playing');
+    await expect.poll(() => asked.length).toBe(20);
+    await play.click();
+    await expect(play).toHaveAttribute('aria-pressed', 'false');
+    await expect(machine).not.toHaveAttribute('data-loading');
+    await play.click();
+
+    // Another track plays in place of the one that was loading
+    await choose('Europa');
+    await expect(machine).toHaveAttribute('data-loading', '');
+    open();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    await expect(machine).not.toHaveAttribute('data-loading');
+    await expect(machine.locator('[data-deck="europa"] .now')).toHaveCount(10);
+
+    // So does a third one that is chosen before the second has loaded
+    close();
+    await choose('Dials');
+    await choose('Ocean');
+    await expect(machine).not.toHaveAttribute('data-playing');
+    open();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    await expect(play).toHaveAttribute('aria-pressed', 'true');
+    expect(asked).toHaveLength(new Set(asked).size);
+
+    // A track that was stopped while it was loading stays silent
+    await play.click();
+    close();
+    await choose('Insider');
+    await play.click();
+    await play.click();
+    const loaded = page.waitForResponse('**/insider/bd.wav');
+    open();
+    await loaded;
+    await page.waitForTimeout(500);
+    await expect(machine).not.toHaveAttribute('data-playing');
+    await expect(play).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('map can be dragged while the track loads', async ({ page }) => {
+    const machine = page.locator('.machine');
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    await page.route('**/*.wav', async (route) => {
+      await gate;
+      await route.continue();
+    });
+    const map = machine.getByRole('slider', { name: 'Position in the song' });
+    await machine.locator('.play').click();
+    await expect(machine).toHaveAttribute('data-loading', '');
+    await map.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    const box = (await map.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    const loaded = page.waitForResponse('**/electrostatic/bd.wav');
+    open();
+    await loaded;
+    await page.waitForTimeout(500);
+    // It is silent until the map is let go
+    await expect(machine).not.toHaveAttribute('data-playing');
+    await page.mouse.up();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    const middle = `${String(Math.floor(song.bars / 2) + 1).padStart(3, '0')}/${last}`;
+    await expect(machine.locator('output')).toHaveText(middle);
+  });
+
   test('master bus has a compressor, a tape and a noise reduction for every track', async ({ page }) => {
     await page.goto('/');
     const master = page.locator('.machine').getByRole('group', { name: 'Master' });
