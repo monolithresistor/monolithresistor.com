@@ -974,8 +974,14 @@ const decks = songs.map((song) => {
     left: 0;
     z-index: 2;
     min-width: 100%;
+    /* Five tracks and half of the sixth, which tells that there are more, and the rest scroll */
+    max-height: min(calc((var(--size) + var(--room) * 1.2) * 5.5 + 6px), 60dvh);
     margin: 0;
     padding: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: currentColor var(--black);
+    scrollbar-width: thin;
     list-style: none;
   }
 
