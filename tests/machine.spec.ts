@@ -331,7 +331,9 @@ test.describe('Player', () => {
     await expect(kick.getByRole('slider', { name: 'Mixer Kick', exact: true })).toHaveValue('80');
     await expect(kick.getByRole('slider', { name: 'Mixer Kick tone' })).toHaveValue('50');
     await expect(kick.getByRole('slider', { name: 'Mixer Kick length' })).toHaveValue('100');
-    // The mixer is the bottom of the panel, in black on white
+    // The mixer is the bottom of the panel, in black on white, and has its name
+    await expect(bass.locator('.label')).toHaveText('Mix');
+    await expect(mixer('drums').locator('.label')).toHaveText('Mix');
     await expect(bass).toHaveCSS('background-color', 'rgb(242, 242, 238)');
     await expect(bass).toHaveCSS('color', 'rgb(0, 0, 0)');
     const bottom = (of: ReturnType<typeof bass.locator>) =>

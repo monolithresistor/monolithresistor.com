@@ -200,6 +200,9 @@ const decks = songs.map((song) => {
                   aria-label="Mixer"
                   style={`--knobs:${Math.max(7, track.sounds.length + 2)}`}
                 >
+                  <span class="label" aria-hidden="true">
+                    Mix
+                  </span>
                   <span class="vu" data-meter={track.id} aria-hidden="true" />
                   {/* The kick has a tone and a length as well as a volume */}
                   <div class="group" role="group" aria-label={track.sounds[0].label}>
@@ -307,6 +310,9 @@ const decks = songs.map((song) => {
                   ))}
                 </div>
                 <div class="mix" role="group" aria-label="Mixer">
+                  <span class="label" aria-hidden="true">
+                    Mix
+                  </span>
                   <span class="vu" data-meter={track.id} aria-hidden="true" />
                   {(Object.entries(MIX_KNOBS) as [keyof typeof MIX_KNOBS, string][]).map(([knob, name]) => (
                     <label class="knob">
@@ -1428,6 +1434,14 @@ const decks = songs.map((song) => {
     text-transform: uppercase;
   }
 
+  /* The name of the mixer, on a row of its own above the knobs */
+  .mix .label {
+    grid-column: 1 / -1;
+    margin-bottom: 0.4rem;
+    color: inherit;
+    text-align: left;
+  }
+
   .mix .knob {
     gap: 0.2rem;
     font-size: 0.75rem;
@@ -1463,7 +1477,7 @@ const decks = songs.map((song) => {
   }
 
   /* The other knobs and the level meter are as far down as the ones in the frame */
-  .mix:has(.group) > :not(.group) {
+  .mix:has(.group) > :not(.group, .label) {
     margin-top: calc(var(--head) + 2px);
   }
 
