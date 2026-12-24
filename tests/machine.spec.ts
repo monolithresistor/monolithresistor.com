@@ -286,6 +286,125 @@ test.describe('Player', () => {
     expect(errors).toEqual([]);
   });
 
+  test('mixer has a fader, a level meter, a mute and a solo for each machine', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const machine = page.locator('.machine');
+    const mixer = machine.locator('[data-deck="electrostatic"]').getByRole('group', { name: 'Mixer' });
+    await expect(mixer.locator('.scribble')).toHaveText([
+      'Drums',
+      /^Bass\s*TB-303$/,
+      /^Lead\s*TB-303$/,
+      'Master',
+    ]);
+    const channel = (name: string) => mixer.getByRole('group', { name, exact: true });
+    const lit = (name: string) =>
+      channel(name)
+        .locator('.meter')
+        .first()
+        .evaluate((meter) => Number(meter.style.getPropertyValue('--l')));
+
+    // The fader moves with the keyboard and the mouse, and a double click puts it back
+    const fader = channel('Drums').getByRole('slider', { name: 'Level' });
+    await expect(fader).toHaveValue('80');
+    await fader.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(fader).toHaveValue('79');
+    await mixer.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    const box = (await fader.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height, { steps: 3 });
+    await page.mouse.up();
+    await expect(fader).toHaveValue('29');
+    await fader.dblclick({ force: true });
+    await expect(fader).toHaveValue('80');
+
+    // The level meters follow the music
+    await machine.locator('.play').click();
+    await expect.poll(() => lit('Drums')).toBeGreaterThan(0);
+    await expect.poll(() => lit('Master fader')).toBeGreaterThan(0);
+
+    // A muted channel is silent, and so is every other channel while one is soloed
+    const mute = channel('Drums').getByRole('button', { name: 'Mute' });
+    await mute.click();
+    await expect(mute).toHaveAttribute('aria-pressed', 'true');
+    await expect(channel('Drums')).toHaveAttribute('data-silent', '');
+    await expect.poll(() => lit('Drums')).toBe(0);
+    await mute.click();
+    await expect(channel('Drums')).not.toHaveAttribute('data-silent');
+    await expect.poll(() => lit('Drums')).toBeGreaterThan(0);
+    await channel('TB-303 Bass').getByRole('button', { name: 'Solo' }).click();
+    await expect(channel('Drums')).toHaveAttribute('data-silent', '');
+    await expect(channel('TB-303 Bass')).not.toHaveAttribute('data-silent');
+    await expect.poll(() => lit('Drums')).toBe(0);
+    await channel('TB-303 Bass').getByRole('button', { name: 'Solo' }).click();
+
+    // A fader that is all the way down is silent
+    await fader.focus();
+    await page.keyboard.press('Home');
+    await expect.poll(() => lit('Drums')).toBe(0);
+
+    // The master fader stays where it is when the track changes, and the others belong to the track
+    const master = channel('Master fader').getByRole('slider', { name: 'Level' });
+    await master.focus();
+    await page.keyboard.press('ArrowDown');
+    await machine.locator('.chosen').click();
+    await machine.locator('[role="option"][data-song="europa"]').click();
+    const other = machine.locator('[data-deck="europa"]').getByRole('group', { name: 'Mixer' });
+    await expect(other.locator('.channel')).toHaveCount(7);
+    await expect(
+      other.getByRole('group', { name: 'Master fader' }).getByRole('slider', { name: 'Level' })
+    ).toHaveValue('79');
+    await expect(
+      other.getByRole('group', { name: 'Drums', exact: true }).getByRole('slider', { name: 'Level' })
+    ).toHaveValue('80');
+    expect(errors).toEqual([]);
+  });
+
+  // Only until one of the mixers is chosen
+  test('mixer can be tried as a console, as a desk and in the machines', async ({ page }) => {
+    const machine = page.locator('.machine');
+    const deck = machine.locator('[data-deck="electrostatic"]');
+    const tries = machine.getByRole('group', { name: 'Mixer to try' });
+    await expect(tries.getByRole('link')).toHaveText(['A Console', 'B Desk', 'C Inline']);
+    await expect(tries.getByRole('link', { name: 'A Console' })).toHaveAttribute('aria-current', 'true');
+    await expect(deck.locator('.mixer')).toBeVisible();
+    await expect(deck.locator('.mixer').getByRole('slider', { name: 'Pan' })).toHaveCount(0);
+    await expect(deck.locator('.inline')).toHaveCount(3);
+    await expect(deck.locator('.inline').first()).toBeHidden();
+
+    // The desk has an equalizer and a pan on every channel as well
+    await tries.getByRole('link', { name: 'B Desk' }).click();
+    await expect(machine).toHaveAttribute('data-mixer', 'desk');
+    const drums = deck.locator('.mixer').getByRole('group', { name: 'Drums', exact: true });
+    for (const knob of ['High', 'Mid', 'Low', 'Pan']) {
+      await expect(drums.getByRole('slider', { name: knob })).toHaveValue('50');
+    }
+    await drums.getByRole('slider', { name: 'Pan' }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(drums.getByRole('slider', { name: 'Pan' })).toHaveValue('51');
+    await expect(drums.getByRole('slider', { name: 'Level' })).toHaveValue('80');
+
+    // The third one has no mixer of its own: every machine has a fader in its panel
+    await tries.getByRole('link', { name: 'C Inline' }).click();
+    await expect(machine).toHaveAttribute('data-mixer', 'inline');
+    await expect(deck.locator('.mixer')).toBeHidden();
+    const level = deck.locator('[data-synth="bass"]').getByRole('slider', { name: 'Level' });
+    await expect(level).toHaveValue('80');
+    await level.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(level).toHaveValue('79');
+    await machine.locator('.play').click();
+    await expect
+      .poll(() =>
+        deck
+          .locator('[data-track="drums"] .inline .meter')
+          .evaluate((meter) => Number(meter.style.getPropertyValue('--l')))
+      )
+      .toBeGreaterThan(0);
+  });
+
   test('third track has a choice of drum kits, an organ and a sampler for speech', async ({ page }) => {
     await page.goto('/');
     const errors: string[] = [];

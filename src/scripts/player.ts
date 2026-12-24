@@ -266,8 +266,26 @@ export const songs = [...recorded, randomAcid(recorded[0])];
 /** Length of a sixteenth note in seconds */
 export const stepLength = (song: Song) => 60 / song.bpm / 4;
 
+/** Where the channel of a machine is on the mixer. The knobs and the fader are between 0 and 1. */
+export interface Mix {
+  /** The fader: four fifths of the way up is the loudness of the recording */
+  level: number;
+  /** From the left side to the right one, with the middle at a half */
+  pan: number;
+  /** The three bands of the equalizer, which change nothing in the middle */
+  low: number;
+  mid: number;
+  high: number;
+  mute: boolean;
+  solo: boolean;
+}
+export const MIX: Mix = { level: 0.8, pan: 0.5, low: 0.5, mid: 0.5, high: 0.5, mute: false, solo: false };
+/** The knobs of a channel of the mixer, from the top down */
+export const MIX_KNOBS = { high: 'High', mid: 'Mid', low: 'Low', pan: 'Pan' } as const;
+
 export interface TrackSettings {
   on: boolean;
+  mix: Mix;
   wave?: Wave;
   knobs: Partial<Record<Knob, number>>;
   /** Drum sounds that are not muted */
@@ -282,6 +300,7 @@ export const defaults = (song: Song): Settings =>
       track.id,
       {
         on: true,
+        mix: { ...MIX },
         wave: track.kind === 'drums' ? track.kits?.[0] : track.wave,
         knobs: track.kind === 'drums' ? {} : { ...track.knobs },
         sounds: track.kind === 'drums' ? Object.fromEntries(track.sounds.map(({ id }) => [id, true])) : {},
@@ -1317,7 +1336,48 @@ function createDrums(
   };
 }
 
-/** Builds the machines of a song into an audio context. They play the steps given to schedule(). */
+/** Loudness of a fader: four fifths of the way up changes nothing, and the top is four decibels more */
+const faded = (level: number) => (level / 0.8) ** 2;
+/** Decibels of a band of the equalizer: it takes away more than it adds, as that of a DJ mixer */
+const equalized = (amount: number) => (amount - 0.5) * (amount < 0.5 ? 52 : 18);
+
+/**
+ * The channel of a machine on the mixer: an equalizer of three bands, a fader and a pan. The
+ * machine plays to `input`.
+ */
+function createChannel(context: BaseAudioContext, output: AudioNode) {
+  // A machine that has one channel is on both sides, as loud as it is without the mixer
+  const input = new GainNode(context, { channelCount: 2, channelCountMode: 'explicit' });
+  const low = new BiquadFilterNode(context, { type: 'lowshelf', frequency: 180 });
+  const mid = new BiquadFilterNode(context, { type: 'peaking', frequency: 1000, Q: 0.7 });
+  const high = new BiquadFilterNode(context, { type: 'highshelf', frequency: 4500 });
+  const fader = new GainNode(context);
+  // The level meter of the channel listens after the fader
+  const meter = new AnalyserNode(context, { fftSize: 1024 });
+  // The pan turns one side down and leaves the other as it is
+  const sides = new ChannelSplitterNode(context, { numberOfOutputs: 2 });
+  const joined = new ChannelMergerNode(context, { numberOfInputs: 2 });
+  const left = new GainNode(context);
+  const right = new GainNode(context);
+  input.connect(low).connect(mid).connect(high).connect(fader).connect(sides);
+  fader.connect(meter);
+  sides.connect(left, 0).connect(joined, 0, 0);
+  sides.connect(right, 1).connect(joined, 0, 1);
+  joined.connect(output);
+
+  /** What each part of the channel is set to. A channel that is not heard has its fader down. */
+  const targets = (mix: Mix, heard: boolean): [AudioParam, number][] => [
+    [low.gain, equalized(mix.low)],
+    [mid.gain, equalized(mix.mid)],
+    [high.gain, equalized(mix.high)],
+    [fader.gain, heard ? faded(mix.level) : 0],
+    [left.gain, mix.pan > 0.5 ? Math.cos((mix.pan - 0.5) * Math.PI) : 1],
+    [right.gain, mix.pan < 0.5 ? Math.cos((0.5 - mix.pan) * Math.PI) : 1],
+  ];
+
+  return { input, meter, targets };
+}
+
 /** The stages of the master bus, which every track plays through */
 export const MASTERING = { comp: 'Comp', tape: 'Tape', dolby: 'Dolby' } as const;
 export type Mastering = Record<keyof typeof MASTERING, boolean>;
@@ -1332,10 +1392,13 @@ export function createEngine(
   song: Song,
   samples: Samples,
   settings: Settings = defaults(song),
-  mastering: Mastering = { comp: false, tape: false, dolby: false }
+  mastering: Mastering = { comp: false, tape: false, dolby: false },
+  /** Where the master fader is, between 0 and 1 */
+  volume = MIX.level
 ) {
-  // The master bus: every machine plays into the noise reduction, that into the tape, the tape into the
-  // compressor and that into the limiter.
+  // The master bus: every machine plays through its channel of the mixer into the noise reduction,
+  // that into the tape, the tape into the compressor, that into the limiter and that into the
+  // master fader.
   // A stage that is switched off lets the sound past it untouched.
   const bus = new GainNode(context, { gain: song.gain ?? 1 });
   const limiter = new DynamicsCompressorNode(context, {
@@ -1347,7 +1410,8 @@ export function createEngine(
   });
   const master = new GainNode(context, { gain: 0.85 });
   const analyser = new AnalyserNode(context, { fftSize: 2048 });
-  limiter.connect(master).connect(analyser).connect(context.destination);
+  const level = new GainNode(context, { gain: faded(volume) });
+  limiter.connect(level).connect(master).connect(analyser).connect(context.destination);
   // The level meter listens to the left and the right side. Sound that has one channel is on both.
   const stereo = new GainNode(context, { channelCount: 2, channelCountMode: 'explicit' });
   const sides = new ChannelSplitterNode(context, { numberOfOutputs: 2 });
@@ -1416,21 +1480,56 @@ export function createEngine(
     comp: stage(taped, comp, compOut, limiter, mastering.comp),
   };
 
+  // The mixer: a channel for each machine
+  const channels = Object.fromEntries(song.tracks.map(({ id }) => [id, createChannel(context, bus)]));
+  const mixes: Record<string, Mix> = Object.fromEntries(
+    song.tracks.map(({ id }) => [id, { ...MIX, ...settings[id].mix }])
+  );
+
+  /** Sets every channel. While a channel is soloed, only the soloed ones are heard. */
+  function remix(at?: number) {
+    const soloed = Object.values(mixes).some(({ solo }) => solo);
+    for (const [id, channel] of Object.entries(channels)) {
+      const mix = mixes[id];
+      for (const [parameter, target] of channel.targets(mix, !mix.mute && (!soloed || mix.solo))) {
+        if (at === undefined) parameter.value = target;
+        else parameter.setTargetAtTime(target, at, 0.015);
+      }
+    }
+  }
+  remix();
+
   const machines: Record<string, Machine> = Object.fromEntries(
-    song.tracks.map((track) => [
-      track.id,
-      track.kind === 'drums'
-        ? createDrums(context, bus, track, samples, settings[track.id])
-        : track.kind === 'mono'
-          ? createMono(context, bus, song, track, settings[track.id])
-          : createPoly(context, bus, song, track, samples, settings[track.id]),
-    ])
+    song.tracks.map((track) => {
+      const { input } = channels[track.id];
+      return [
+        track.id,
+        track.kind === 'drums'
+          ? createDrums(context, input, track, samples, settings[track.id])
+          : track.kind === 'mono'
+            ? createMono(context, input, song, track, settings[track.id])
+            : createPoly(context, input, song, track, samples, settings[track.id]),
+      ];
+    })
   );
 
   return {
     analyser,
     meters,
     machines,
+    /** The level meter of the channel of each machine */
+    channels: Object.fromEntries(Object.entries(channels).map(([id, { meter }]) => [id, meter])),
+
+    /** Moves a fader, a knob or a switch of the channel of a machine */
+    setMix<Key extends keyof Mix>(track: string, key: Key, value: Mix[Key]) {
+      mixes[track][key] = value;
+      remix(context.currentTime);
+    },
+
+    /** Moves the master fader */
+    setVolume(value: number) {
+      level.gain.setTargetAtTime(faded(value), context.currentTime, 0.015);
+    },
 
     /** Switches a stage of the master bus on or off */
     setMaster(key: keyof Mastering, on: boolean) {
