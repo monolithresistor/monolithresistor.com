@@ -650,7 +650,7 @@ function createMono(
   // The noise of the Pulse, which its mixer adds to the oscillators before the filter
   const hiss = new GainNode(context, { gain: values.noise * NOISE });
   const noises: AudioBufferSourceNode[] = [];
-  if (pulse && panelOf(track).includes('noise')) {
+  if (pulse && values.noise > 0) {
     const buffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
     const data = buffer.getChannelData(0);
     for (let index = 0; index < data.length; index += 1) data[index] = Math.random() * 2 - 1;

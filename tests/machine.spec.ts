@@ -533,8 +533,7 @@ test.describe('Player', () => {
       for (const knob of ['Cutoff', 'Env1', 'Mod', 'Reso', 'Vol']) {
         await expect(pulse.getByRole('slider', { name: knob })).toHaveCount(1);
       }
-      // Only the noise machine has the knobs of its noise and of how steep its notes are
-      await expect(pulse.getByRole('slider')).toHaveCount(id === 'noise' ? 7 : 5);
+      await expect(pulse.getByRole('slider')).toHaveCount(5);
     }
     const noise = deck.locator('[data-synth="noise"]');
 
@@ -543,7 +542,7 @@ test.describe('Player', () => {
     for (let jump = 0; jump < 4; jump += 1) await page.keyboard.press('PageUp');
     await machine.getByRole('button', { name: 'Play A Luminium' }).click();
     await expect(deck.locator('.now').first()).toBeVisible();
-    for (const knob of ['Noise', 'Curve', 'Env1', 'Mod', 'Vol']) {
+    for (const knob of ['Cutoff', 'Env1', 'Mod', 'Reso', 'Vol']) {
       await noise.getByRole('slider', { name: knob }).fill('20');
     }
     await page.waitForTimeout(800);
