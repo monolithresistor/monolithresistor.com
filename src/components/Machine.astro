@@ -7,8 +7,8 @@ import {
   SOUNDS,
   STEPS,
   type Wave,
-  VOICES,
   defaults,
+  panelOf,
   patternName,
   plays,
   songs,
@@ -246,7 +246,7 @@ const decks = songs.map((song) => {
                   </div>
                 )}
                 <div class="knobs">
-                  {VOICES[track.voice].map((knob) => (
+                  {panelOf(track).map((knob) => (
                     <label class="knob">
                       <span class="dial" style={`--v:${track.knobs[knob] ?? 0}`}>
                         <input

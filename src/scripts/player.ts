@@ -32,7 +32,11 @@ export const SOUNDS = {
       hollow: 'Hollow',
     },
   },
-  strings: { label: 'Sound', group: 'Sound', options: { analog: 'Analog', pulse: 'Pulse', choir: 'Choir' } },
+  strings: {
+    label: 'Sound',
+    group: 'Sound',
+    options: { analog: 'Analog', pulse: 'Pulse', choir: 'Choir', sweep: 'Sweep' },
+  },
   sampler: { label: 'Sound', group: 'Sound', options: { house: 'House' } },
   organ: {
     label: 'Sound',
@@ -168,6 +172,8 @@ interface Instrument extends Base {
   wave?: Wave;
   /** How many cents the cutoff knob moves the filter from end to end, 4800 when left out */
   sweep?: number;
+  /** The knobs of the panel of this machine, those of its kind when left out */
+  panel?: Knob[];
 }
 
 export interface MonoTrack extends Instrument {
@@ -199,6 +205,9 @@ export interface PolyTrack extends Instrument {
 }
 
 export type Track = DrumTrack | MonoTrack | PolyTrack;
+
+/** The knobs of the panel of an instrument, in their order */
+export const panelOf = (track: MonoTrack | PolyTrack): readonly Knob[] => track.panel ?? VOICES[track.voice];
 
 export interface Song {
   id: string;
@@ -408,6 +417,7 @@ const LEVELS: Partial<Record<Wave, number>> = {
   reso: 0.96,
   pulse: 1.64,
   choir: 1.91,
+  sweep: 1,
   octave: 0.5,
 };
 
@@ -461,7 +471,16 @@ function createStrip(
   const damping = new BiquadFilterNode(context, { type: 'lowpass', frequency: 2600 });
 
   filters[0].connect(filters[1]).connect(amplifier).connect(drive);
-  drive.connect(shaper).connect(volume).connect(fader).connect(power).connect(output);
+  // A machine that plays one note at a time and has the Bit knob gets the bitcrusher after its drive
+  const crusher =
+    track.kind === 'mono' && panelOf(track).includes('bit') && crushers.has(context)
+      ? new AudioWorkletNode(context, 'crusher')
+      : undefined;
+  const crush = crusher?.parameters.get('amount');
+  drive.connect(shaper);
+  if (crusher) shaper.connect(crusher).connect(volume);
+  else shaper.connect(volume);
+  volume.connect(fader).connect(power).connect(output);
   power.connect(send).connect(delay).connect(damping).connect(output);
   damping.connect(feedback).connect(delay);
 
@@ -493,6 +512,7 @@ function createStrip(
     if (key === 'cutoff') return [[knob.offset, (amount - 0.5) * (track.sweep ?? 4800) + bias]];
     if (key === 'env') return [[depth.gain, amount * 5200]];
     if (key === 'delay') return [[send.gain, amount * 0.8]];
+    if (key === 'bit') return crush ? [[crush, amount]] : [];
     // The Q of these filters is the height of the peak in decibels
     if (key === 'resonance') {
       return [
@@ -831,6 +851,16 @@ function createPoly(
   duck.connect(strip.input);
   const kicks = song.tracks.find((other): other is DrumTrack => other.kind === 'drums');
   voices.connect(duck);
+  // The sweep: a filter that sings, and opens and closes slowly, once in two bars
+  const swept = new GainNode(context, { gain: 0 });
+  const sweeper = new BiquadFilterNode(context, { type: 'lowpass', frequency: 900, Q: 12 });
+  const turning = new OscillatorNode(context, { frequency: 1 / (step * STEPS * 2) });
+  const reach = new GainNode(context, { gain: 1900 });
+  turning.connect(reach).connect(sweeper.detune);
+  turning.start();
+  lfos.push(turning);
+  mix.connect(sweeper).connect(swept).connect(duck);
+  wet.connect(sweeper);
   const plain = new GainNode(context);
   mix.connect(plain);
   wet.connect(plain);
@@ -852,10 +882,12 @@ function createPoly(
   function voice(wave: Wave, time: number) {
     sound = wave;
     const choir = wave === 'choir';
-    plain.gain.setTargetAtTime(choir ? 0 : 1, time, 0.015);
+    const sweep = wave === 'sweep';
+    plain.gain.setTargetAtTime(choir || sweep ? 0 : 1, time, 0.015);
     voices.gain.setTargetAtTime(choir ? (LEVELS.choir ?? 1) : 0, time, 0.015);
-    // The filter is opened for the choir, which would be too dark behind it
-    strip.tilt(choir ? 3600 : 0);
+    swept.gain.setTargetAtTime(sweep ? (LEVELS.sweep ?? 1) : 0, time, 0.015);
+    // The filter is opened for the choir and the sweep, which would be too dark behind it
+    strip.tilt(choir ? 3600 : sweep ? 3000 : 0);
   }
   voice(sound, 0);
 
@@ -864,7 +896,7 @@ function createPoly(
   const loops = new DynamicsCompressorNode(context, { knee: 8, ratio: 5, attack: 0.005, release: 0.15 });
   // After it comes the bitcrusher, in the machines that have its knob
   const crusher =
-    (VOICES[track.voice] as readonly Knob[]).includes('bit') && crushers.has(context)
+    panelOf(track).includes('bit') && crushers.has(context)
       ? new AudioWorkletNode(context, 'crusher')
       : undefined;
   if (crusher) loops.connect(crusher).connect(mix);

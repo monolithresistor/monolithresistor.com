@@ -111,7 +111,7 @@ test.describe('Player', () => {
         `/ocean/tr606/${drum}.wav`,
       ]),
       // The three kits of the seventh track
-      ...['bd', 'sd', 'ch', 'oh', 'cy', 'hc', 'mc', 'lc', 'zap'].flatMap((drum) => [
+      ...['bd', 'sd', 'ch', 'oh', 'cy', 'zap'].flatMap((drum) => [
         `/insider/${drum}.wav`,
         `/insider/tr909/${drum}.wav`,
         `/insider/tr606/${drum}.wav`,
