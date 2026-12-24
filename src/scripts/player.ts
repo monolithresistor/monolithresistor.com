@@ -1,6 +1,7 @@
 // The band's tracks as drum machines and synthesizers that play in the browser.
 // A song is data: src/data/<song>.json holds its machines and their notes, and
 // public/<song> the drum samples. Both were taken from the band's own multitrack recordings.
+import aluminium from '../data/aluminium.json';
 import bringhere from '../data/bringhere.json';
 import dials from '../data/dials.json';
 import electrostatic from '../data/electrostatic.json';
@@ -52,6 +53,8 @@ export const SOUNDS = {
     group: 'Sound',
     options: { digital: 'Digital', electric: 'Electric', house: 'House' },
   },
+  // The three waveforms of the oscillators of the Waldorf Pulse
+  pulse: { label: 'Wave', group: 'Waveform', options: { pulse: 'Pulse', saw: 'Saw', tri: 'Triangle' } },
   drums: { label: 'Kit', group: 'Kit', options: { tr909: 'TR-909', tr808: 'TR-808', tr606: 'TR-606' } },
 } as const;
 type Options<Voice extends keyof typeof SOUNDS> = keyof (typeof SOUNDS)[Voice]['options'];
@@ -66,6 +69,7 @@ export type Wave =
   | Options<'arp'>
   | Options<'sid'>
   | Options<'piano'>
+  | Options<'pulse'>
   | Options<'drums'>;
 
 export const KNOB_NAMES = {
@@ -86,6 +90,11 @@ export const KNOB_NAMES = {
   bit: 'Bit',
   pulse: 'PW',
   rate: 'Arp',
+  sens: 'Env1',
+  mod: 'Mod',
+  volume: 'Vol',
+  noise: 'Noise',
+  curve: 'Curve',
 } as const;
 export type Knob = keyof typeof KNOB_NAMES;
 
@@ -108,6 +117,10 @@ export const VOICES = {
   sid: ['cutoff', 'resonance', 'pulse', 'rate', 'delay'],
   // A synthesizer that plays a piano: every note is struck and fades
   piano: ['bright', 'decay', 'release', 'chorus', 'delay'],
+  // The Waldorf Pulse: the knobs of the bottom row of its panel, those of its filter and its
+  // amplifier. Env1 is how far the envelope moves the filter and Mod how far its slow wave does.
+  // Both are at zero in the middle, and turned down they move the filter the other way.
+  pulse: ['cutoff', 'sens', 'mod', 'resonance', 'volume'],
 } as const satisfies Record<string, readonly Knob[]>;
 
 /** What a knob that an instrument does not have is set to */
@@ -129,6 +142,11 @@ const FIXED: Record<Knob, number> = {
   bit: 0,
   pulse: 0,
   rate: 0.57,
+  sens: 0.5,
+  mod: 0.5,
+  volume: 0.8,
+  noise: 0,
+  curve: 0.15,
 };
 
 interface Base {
@@ -174,7 +192,12 @@ interface Instrument extends Base {
 
 export interface MonoTrack extends Instrument {
   kind: 'mono';
-  voice: 'tb303' | 'bass' | 'lead';
+  voice: 'tb303' | 'bass' | 'lead' | 'pulse';
+  /**
+   * The oscillators of the Pulse, as semitones above the note: it has three, and a patch can
+   * tune them apart. One at the note itself when left out.
+   */
+  stack?: number[];
   /** MIDI note of each step with 0 for a rest, and accents and slides as strings of 0 and 1 */
   patterns: { n: number[]; a: string; s: string }[];
 }
@@ -228,6 +251,7 @@ export const songs = [
   dials,
   ocean,
   insider,
+  aluminium,
 ] as unknown as Song[];
 
 /** Length of a sixteenth note in seconds */
@@ -423,6 +447,8 @@ const LEVELS: Partial<Record<Wave, number>> = {
 
 /** Loudness of the sub of the bass when its knob is fully open */
 const SUB = 1.6;
+/** Loudness of the noise of the Pulse when its knob is fully open */
+const NOISE = 1.2;
 
 /** Sounds of the lead that are held and glide slowly from note to note, where the others are plucked */
 const SMOOTH: Wave[] = ['soft', 'sine', 'hollow'];
@@ -465,6 +491,9 @@ function createStrip(
   const volume = new GainNode(context);
   const fader = new GainNode(context);
   const power = new GainNode(context);
+  // The volume knob of the Pulse
+  const trim = new GainNode(context);
+  const pulse = track.kind === 'mono' && track.voice === 'pulse';
   const send = new GainNode(context);
   const delay = new DelayNode(context, { delayTime: step * 3, maxDelayTime: 1 });
   const feedback = new GainNode(context, { gain: 0.42 });
@@ -480,7 +509,7 @@ function createStrip(
   drive.connect(shaper);
   if (crusher) shaper.connect(crusher).connect(volume);
   else shaper.connect(volume);
-  volume.connect(fader).connect(power).connect(output);
+  volume.connect(fader).connect(trim).connect(power).connect(output);
   power.connect(send).connect(delay).connect(damping).connect(output);
   damping.connect(feedback).connect(delay);
 
@@ -497,6 +526,14 @@ function createStrip(
     depth.connect(filter.detune);
   }
   const sources: AudioScheduledSourceNode[] = [knob, automation, envelope];
+  // The slow wave of the Pulse that its Mod knob sends to the filter: once up and down in a bar
+  const sway = new GainNode(context, { gain: 0 });
+  if (pulse) {
+    const lfo = new OscillatorNode(context, { type: 'triangle', frequency: 1 / (step * STEPS) });
+    lfo.connect(sway);
+    for (const filter of filters) sway.connect(filter.detune);
+    sources.push(lfo);
+  }
   for (const source of sources) source.start();
 
   /** Where the knobs are. The ones that move no part of the strip are read when a note starts. */
@@ -510,7 +547,11 @@ function createStrip(
   function targets(key: Knob | 'on', amount: number): [AudioParam, number][] {
     if (key === 'on') return [[power.gain, amount]];
     if (key === 'cutoff') return [[knob.offset, (amount - 0.5) * (track.sweep ?? 4800) + bias]];
-    if (key === 'env') return [[depth.gain, amount * 5200]];
+    if (key === 'env') return pulse ? [] : [[depth.gain, amount * 5200]];
+    if (key === 'sens') return pulse ? [[depth.gain, (amount - 0.5) * 12000]] : [];
+    if (key === 'mod') return pulse ? [[sway.gain, (amount - 0.5) * 4800]] : [];
+    // Four fifths of the way up is the loudness of the recording
+    if (key === 'volume') return pulse ? [[trim.gain, (amount / 0.8) ** 2]] : [];
     if (key === 'delay') return [[send.gain, amount * 0.8]];
     if (key === 'bit') return crush ? [[crush, amount]] : [];
     // The Q of these filters is the height of the peak in decibels
@@ -577,7 +618,12 @@ function createMono(
   amplifier.gain.value = 0;
 
   // The lead is two oscillators a little apart, the others are one
-  const tunings = track.voice === 'lead' ? [-9, 9] : [0];
+  const pulse = track.voice === 'pulse';
+  const tunings = pulse
+    ? (track.stack ?? [0]).map((semitones) => semitones * 100)
+    : track.voice === 'lead'
+      ? [-9, 9]
+      : [0];
   const oscillators = tunings.map((detune) => new OscillatorNode(context, { frequency: 82, detune }));
   const recorded = track.wave ?? 'sawtooth';
   let sound = settings.wave ?? recorded;
@@ -600,6 +646,18 @@ function createMono(
     return low;
   };
   for (const oscillator of subs) oscillator.connect(under).connect(strip.input);
+
+  // The noise of the Pulse, which its mixer adds to the oscillators before the filter
+  const hiss = new GainNode(context, { gain: values.noise * NOISE });
+  const noises: AudioBufferSourceNode[] = [];
+  if (pulse && values.noise > 0) {
+    const buffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let index = 0; index < data.length; index += 1) data[index] = Math.random() * 2 - 1;
+    const noise = new AudioBufferSourceNode(context, { buffer, loop: true });
+    noise.connect(hiss).connect(strip.input);
+    noises.push(noise);
+  }
 
   // The supersaw of the lead: five more sawtooth waves spread around the two
   const wide = new GainNode(context, { gain: 0 });
@@ -661,7 +719,8 @@ function createMono(
     air.gain.setTargetAtTime(wave === 'octave' ? 8 : 0, context.currentTime, 0.015);
     for (const oscillator of oscillators) {
       const table = wave === 'perc' ? organ : tables[wave];
-      if (table) oscillator.setPeriodicWave(table);
+      if (pulse) oscillator.type = wave === 'saw' ? 'sawtooth' : wave === 'tri' ? 'triangle' : 'square';
+      else if (table) oscillator.setPeriodicWave(table);
       else oscillator.type = SHAPES[wave] ?? 'sawtooth';
     }
     // The sine wavers like a voice, the soft sound only a little
@@ -674,17 +733,19 @@ function createMono(
   // The sounds are evened out: a square wave is louder than a sawtooth wave, for example
   const shape = new GainNode(context);
   const evened = (wave: Wave) =>
-    track.voice === 'tb303'
-      ? wave === recorded
-        ? 1
-        : wave === 'square'
-          ? 0.7
-          : 1.4
-      : (LEVELS[wave] ?? 1) / tunings.length / (track.voice === 'lead' && HELD.includes(wave) ? CLEAN : 1);
+    pulse
+      ? (wave === 'tri' ? 1.9 : wave === 'saw' ? 1.2 : 0.8) / tunings.length ** 0.5
+      : track.voice === 'tb303'
+        ? wave === recorded
+          ? 1
+          : wave === 'square'
+            ? 0.7
+            : 1.4
+        : (LEVELS[wave] ?? 1) / tunings.length / (track.voice === 'lead' && HELD.includes(wave) ? CLEAN : 1);
   shape.gain.value = evened(sound);
   for (const oscillator of oscillators) oscillator.connect(shape);
   shape.connect(track.voice === 'lead' ? thin : strip.input);
-  for (const oscillator of [...pitched(), ...subs]) oscillator.start();
+  for (const oscillator of [...pitched(), ...subs, ...noises]) oscillator.start();
 
   const patternAt = (at: number) => track.patterns[track.order[Math.floor(at / STEPS)]];
 
@@ -692,6 +753,7 @@ function createMono(
     set(key, value) {
       strip.set(key, value);
       if (key === 'sub') under.gain.setTargetAtTime(Number(value) * SUB, context.currentTime, 0.015);
+      if (key === 'noise') hiss.gain.setTargetAtTime(Number(value) * NOISE, context.currentTime, 0.015);
     },
 
     setWave(wave) {
@@ -747,17 +809,28 @@ function createMono(
             time + 0.015,
             0.12 + values.decay * 1.1
           );
+        } else if (pulse) {
+          // The Curve knob is how steep the note is: how fast it rises, falls and closes its filter
+          const slope = values.curve ** 2;
+          envelope.offset.setTargetAtTime(accent ? 1 : 0.75, time, 0.001 + slope * 0.25);
+          envelope.offset.setTargetAtTime(0, time + 0.004 + slope * 0.5, 0.08 + values.curve * 0.6);
+          amplifier.gain.setTargetAtTime(accent ? 1 : 0.7, time, 0.002 + slope * 0.4);
         } else {
           envelope.offset.setValueAtTime(accent ? 1 : 0.65, time);
           envelope.offset.setTargetAtTime(0, time, accent ? 0.08 : 0.16);
           amplifier.gain.setTargetAtTime(accent ? 1 : 0.6, time, 0.002);
         }
       }
-      if (!held) amplifier.gain.setTargetAtTime(0, time + step * 0.55, track.voice === 'lead' ? 0.05 : 0.012);
+      if (!held)
+        amplifier.gain.setTargetAtTime(
+          0,
+          time + step * 0.55,
+          pulse ? 0.012 + values.curve ** 2 * 1.2 : track.voice === 'lead' ? 0.05 : 0.012
+        );
     },
 
     stop(time) {
-      for (const source of [...pitched(), ...subs, vibrato, ...strip.sources]) source.stop(time);
+      for (const source of [...pitched(), ...subs, ...noises, vibrato, ...strip.sources]) source.stop(time);
     },
   };
 }

@@ -33,6 +33,7 @@ test.describe('Player', () => {
       'Dials',
       'Ocean',
       'Insider',
+      'A Luminium',
     ]);
     await expect(machine.getByRole('option', { name: 'Electrostatic' })).toBeFocused();
     await expect.poll(turn).toBe('matrix(0, 1, -1, 0, 0, 0)');
@@ -115,6 +116,12 @@ test.describe('Player', () => {
         `/insider/${drum}.wav`,
         `/insider/tr909/${drum}.wav`,
         `/insider/tr606/${drum}.wav`,
+      ]),
+      // The three kits of the eighth track
+      ...['bd', 'sd', 'ch', 'oh'].flatMap((drum) => [
+        `/aluminium/${drum}.wav`,
+        `/aluminium/tr808/${drum}.wav`,
+        `/aluminium/tr909/${drum}.wav`,
       ]),
     ];
     for (const sample of samples) {
@@ -502,6 +509,36 @@ test.describe('Player', () => {
     await machine.getByRole('button', { name: 'Play Insider' }).click();
     await expect(deck.locator('.now').first()).toBeVisible();
     await arp.fill('40');
+    await page.waitForTimeout(800);
+    expect(errors).toEqual([]);
+  });
+
+  test('machines of A Luminium have the knobs of the Waldorf Pulse', async ({ page }) => {
+    await page.goto('/');
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const machine = page.locator('.machine');
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'A Luminium' }).click();
+    const deck = machine.locator('[data-deck="aluminium"]');
+    await expect(deck.locator('h3')).toHaveText([/Drums/, /Pulse\s+Bass/, /Pulse\s+Noise/, /Pulse\s+Lead/]);
+    for (const id of ['bass', 'noise', 'lead']) {
+      const pulse = deck.locator(`[data-synth="${id}"]`);
+      for (const knob of ['Cutoff', 'Env1', 'Mod', 'Reso', 'Vol']) {
+        await expect(pulse.getByRole('slider', { name: knob })).toHaveCount(1);
+      }
+      await expect(pulse.getByRole('slider')).toHaveCount(5);
+    }
+    const noise = deck.locator('[data-synth="noise"]');
+
+    // Bar 33 has the noise
+    await deck.getByRole('slider', { name: 'Position in the song' }).focus();
+    for (let jump = 0; jump < 4; jump += 1) await page.keyboard.press('PageUp');
+    await machine.getByRole('button', { name: 'Play A Luminium' }).click();
+    await expect(deck.locator('.now').first()).toBeVisible();
+    for (const knob of ['Cutoff', 'Env1', 'Mod', 'Reso', 'Vol']) {
+      await noise.getByRole('slider', { name: knob }).fill('20');
+    }
     await page.waitForTimeout(800);
     expect(errors).toEqual([]);
   });
