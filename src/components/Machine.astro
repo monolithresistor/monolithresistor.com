@@ -1457,14 +1457,25 @@ const decks = songs.map((song) => {
     background: repeating-conic-gradient(from -136.5deg, var(--black) 0 3deg, transparent 3deg 27deg);
   }
 
-  /* The knobs of the kick are in a frame that has its name */
+  /* The knobs of the kick are a group that has its name. They are where they would be without it. */
   .group {
     position: relative;
     display: grid;
     grid-template-columns: subgrid;
     grid-column: span 3;
-    padding: var(--head) 0 0.15rem;
-    border: 2px solid;
+    padding-top: var(--head);
+  }
+
+  /* The frame of the group is pressed into the panel: a dim line with a light one beside it */
+  .group::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 -0.2rem;
+    border: 1px solid #a9a9a1;
+    box-shadow:
+      1px 1px 0 #fff,
+      inset 1px 1px 0 #fff;
+    pointer-events: none;
   }
 
   .legend {
@@ -1472,13 +1483,14 @@ const decks = songs.map((song) => {
     top: -0.5em;
     left: 0.3rem;
     padding: 0 0.2rem;
+    color: var(--dim);
     background: var(--white);
     font-size: 0.75rem;
   }
 
-  /* The other knobs and the level meter are as far down as the ones in the frame */
+  /* The other knobs and the level meter are as far down as the ones in the group */
   .mix:has(.group) > :not(.group, .label) {
-    margin-top: calc(var(--head) + 2px);
+    margin-top: var(--head);
   }
 
   /* Ten lamps from green through yellow to red, lit as far up as the machine is loud */
