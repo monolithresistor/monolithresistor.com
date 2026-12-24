@@ -615,6 +615,9 @@ test.describe('Player', () => {
     await expect(deck.locator('h3')).toHaveText([/Drums/, /Pulse\s+Bass/, /Pulse\s+Noise/, /Pulse\s+Lead/]);
     for (const id of ['bass', 'noise', 'lead']) {
       const pulse = deck.locator(`[data-synth="${id}"]`);
+      // The cutoff knob of the Pulse is red, and its other knobs are silver as everywhere else
+      await expect(pulse.locator('.knobs .dial.red')).toHaveCount(1);
+      await expect(pulse.locator('.knobs .dial.red').getByRole('slider')).toHaveAccessibleName('Cutoff');
       for (const knob of ['Cutoff', 'Env1', 'Mod', 'Reso', 'Vol']) {
         await expect(pulse.getByRole('slider', { name: knob, exact: true })).toHaveCount(1);
       }

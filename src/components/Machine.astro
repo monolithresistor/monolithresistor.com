@@ -255,7 +255,11 @@ const decks = songs.map((song) => {
                 <div class="knobs">
                   {panelOf(track).map((knob) => (
                     <label class="knob">
-                      <span class="dial" style={`--v:${track.knobs[knob] ?? 0}`}>
+                      {/* The cutoff knob of the Waldorf Pulse is red */}
+                      <span
+                        class:list={['dial', { red: track.voice === 'pulse' && knob === 'cutoff' }]}
+                        style={`--v:${track.knobs[knob] ?? 0}`}
+                      >
                         <input
                           type="range"
                           min="0"
@@ -1639,6 +1643,17 @@ const decks = songs.map((song) => {
       0 3px 0 #000;
     cursor: grab;
     touch-action: none;
+  }
+
+  /* A red knob, with a white pointer */
+  .dial.red {
+    background:
+      radial-gradient(circle at 50% 50%, transparent 0 56%, #5a0a10 57% 61%, transparent 62%),
+      radial-gradient(circle at 38% 30%, #ff8f86, #dc2430 45%, #7e0d16 100%);
+  }
+
+  .dial.red::before {
+    background: #fff;
   }
 
   /* The pointer turns three quarters of a circle */
