@@ -372,6 +372,7 @@ const decks = songs.map((song) => {
     let context: AudioContext | undefined;
     let engine: Engine | undefined;
     let timer = 0;
+    let request = 0;
     // The bar where the song starts or is, and the step shown on the screen
     let bar = 0;
     let shown = -1;
@@ -681,7 +682,7 @@ const decks = songs.map((song) => {
 
       draw();
       drawMeters();
-      requestAnimationFrame(frame);
+      request = requestAnimationFrame(frame);
     }
 
     // The mixers of the machines are shown by a switch, which the browser remembers
@@ -734,11 +735,13 @@ const decks = songs.map((song) => {
       timer = window.setInterval(pump, 25);
       root!.dataset.playing = '';
       playButton.setAttribute('aria-pressed', 'true');
-      requestAnimationFrame(frame);
+      request = requestAnimationFrame(frame);
     }
 
     function stop() {
       clearInterval(timer);
+      // Or it would go on beside that of the next start
+      cancelAnimationFrame(request);
       engine?.stop();
       engine = undefined;
       delete root!.dataset.playing;
@@ -938,9 +941,17 @@ const decks = songs.map((song) => {
         const box = slider.getBoundingClientRect();
         return Math.floor(((event.clientX - box.left) / box.width) * song.bars);
       };
+      // The song is silent while its map is dragged, and goes on from where it is let go
+      let resumes = false;
       slider.addEventListener('pointerdown', (event) => {
         slider.setPointerCapture(event.pointerId);
+        resumes ||= Boolean(engine);
+        if (engine) stop();
         seek(barAt(event));
+      });
+      slider.addEventListener('lostpointercapture', () => {
+        if (resumes && !engine && own === deck) start();
+        resumes = false;
       });
       slider.addEventListener('pointermove', (event) => {
         if (slider.hasPointerCapture(event.pointerId) && barAt(event) !== bar) seek(barAt(event));

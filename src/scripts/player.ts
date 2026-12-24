@@ -429,14 +429,20 @@ export type Samples = Record<string, AudioBuffer>;
 const CRUSHER = `
 registerProcessor('crusher', class extends AudioWorkletProcessor {
   static get parameterDescriptors() {
-    return [{ name: 'amount', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' }];
+    return [
+      { name: 'amount', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
+      { name: 'ended', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
+    ];
   }
   constructor() {
     super();
     this.phase = 1;
     this.held = [0, 0];
   }
-  process([input], [output], { amount: [amount] }) {
+  process([input], [output], { amount: [amount], ended: [ended] }) {
+    // The browser keeps a processor that returns true, and all that is connected to it, for as
+    // long as the page is open
+    if (ended) return false;
     if (amount < 0.005) {
       input.forEach((channel, index) => output[index].set(channel));
       return true;
@@ -458,6 +464,9 @@ registerProcessor('crusher', class extends AudioWorkletProcessor {
 });
 `;
 const crushers = new WeakSet<BaseAudioContext>();
+/** Ends a bitcrusher at a time, as the sources of a machine end */
+const endCrusher = (crusher: AudioWorkletNode | undefined, time: number) =>
+  crusher?.parameters.get('ended')?.setValueAtTime(1, time);
 
 /** Without the bitcrusher the samplers play clean, so a browser that refuses it still plays */
 async function loadCrusher(context: BaseAudioContext) {
@@ -509,6 +518,8 @@ interface Machine {
   /** Follows a change of the tempo of the song */
   retime?(): void;
   stop(time: number): void;
+  /** Lets go of what the browser would not free by itself, once the machine has stopped */
+  free?(): void;
 }
 
 /** Waveform of the oscillators of each sound that is a plain waveform */
@@ -555,12 +566,83 @@ const CLEAN = 3.5;
 const frequencyOf = (note: number) => 440 * 2 ** ((note - 69) / 12);
 const softClip = new Float32Array(1025).map((_, index) => Math.tanh((index / 512 - 1) * 2.5));
 
-/** A waveform made of the given loudness of each harmonic */
-const waveOf = (context: BaseAudioContext, harmonics: number[]) =>
-  context.createPeriodicWave(new Float32Array(harmonics.length + 1), new Float32Array([0, ...harmonics]));
+const waves = new WeakMap<BaseAudioContext, WeakMap<number[], PeriodicWave>>();
+/**
+ * A waveform made of the given loudness of each harmonic. The browser takes several milliseconds
+ * to make one, so each list of harmonics is made into a wave once, when it is first played.
+ */
+function waveOf(context: BaseAudioContext, harmonics: number[]) {
+  const made = waves.get(context) ?? new WeakMap<number[], PeriodicWave>();
+  waves.set(context, made);
+  let wave = made.get(harmonics);
+  if (!wave) {
+    wave = context.createPeriodicWave(
+      new Float32Array(harmonics.length + 1),
+      new Float32Array([0, ...harmonics])
+    );
+    made.set(harmonics, wave);
+  }
+  return wave;
+}
+
+const pulses = new WeakMap<BaseAudioContext, Map<number, PeriodicWave>>();
+/** The pulse wave of the sound chip, by how much of each cycle it is high. Half is a square wave. */
+function pulseOf(context: BaseAudioContext, duty: number) {
+  const made = pulses.get(context) ?? new Map<number, PeriodicWave>();
+  pulses.set(context, made);
+  const key = Math.round(duty * 100);
+  let wave = made.get(key);
+  if (!wave) {
+    const real = new Float32Array(65).map((_, index) =>
+      index ? Math.sin((index * Math.PI * key) / 100) / index : 0
+    );
+    wave = context.createPeriodicWave(real, new Float32Array(65));
+    made.set(key, wave);
+  }
+  return wave;
+}
 
 // An organ-like bass: the note itself and a bright harmonic two octaves and a fifth above it
 const BASS_WAVE = [1, 0.04, 0.02, 0.01, 0, 0.5, 0, 0.03, 0, 0, 0, 0.06];
+// Sounds of the lead that are neither a plain waveform nor made by FM. The soft one is the lead of
+// Trust Me I Am Doctor as it was measured from the recording.
+const LEAD_WAVES: Partial<Record<Wave, number[]>> = {
+  soft: [1, 0.28, 0.14, 0.056, 0.035, 0.022, 0.013],
+  hollow: [1, 0, 0.45, 0, 0.25, 0, 0.12, 0, 0.06],
+};
+// The singers of the choir: softer than a sawtooth wave, like a voice before the mouth shapes it
+const GLOTTIS = Array.from({ length: 48 }, (_, index) => 1 / (index + 1) ** 1.35);
+const PULSE_WAVE = Array.from(
+  { length: 40 },
+  (_, index) => Math.sin((index + 1) * Math.PI * 0.22) / (index + 1)
+);
+// The organs: the drawbars of each as the loudness of the overtones
+const ORGANS: Partial<Record<Wave, number[]>> = {
+  drawbar: [1, 0.8, 0.5, 0.35, 0, 0.25, 0, 0.2],
+  houseorgan: [1, 0.55, 0.08, 0.3, 0, 0, 0, 0.06],
+  percorgan: [1, 0.25, 0.6, 0.1],
+};
+// The pianos, as the loudness of the overtones of the body of a note and of its strike.
+// The digital one is the piano of Ocean as it was measured from the recording.
+const PIANOS: Partial<Record<Wave, { body: number[]; strike: number[]; hard: number }>> = {
+  digital: {
+    body: [1, 0.4, 0.15, 0.08, 0.1, 0.04, 0.02],
+    strike: [0, 0, 0.3, 0.2, 0.35, 0.25, 0.25, 0.2, 0.15, 0.1, 0.08, 0.06, 0.1, 0.05, 0.08],
+    hard: 0.4,
+  },
+  // An electric piano: a soft note, and a bell high above it when it is struck
+  electric: {
+    body: [1, 0.14, 0.05, 0.02],
+    strike: [0, 0, 0, 0, 0, 0, 0.35, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0.15],
+    hard: 0.45,
+  },
+  // The bright, hard piano of house music
+  house: {
+    body: [1, 0.75, 0.55, 0.42, 0.34, 0.26, 0.2, 0.16, 0.12, 0.1, 0.08, 0.06],
+    strike: Array.from({ length: 24 }, (_, index) => (index < 3 ? 0 : 0.5 / (1 + index * 0.15))),
+    hard: 0.9,
+  },
+};
 
 /**
  * What every instrument has after its oscillators: a filter, an amplifier, drive, a delay,
@@ -694,7 +776,28 @@ function createStrip(
     delay.delayTime.setTargetAtTime(to * 3, context.currentTime, 0.05);
   }
 
-  return { input: filters[0], amplifier, envelope, values, sources, set, follow, tilt, boost, retime };
+  const end = (time: number) => endCrusher(crusher, time);
+  function free() {
+    crusher?.disconnect();
+    // The echo goes round in a loop, which Firefox would keep running
+    delay.disconnect();
+    feedback.disconnect();
+  }
+
+  return {
+    input: filters[0],
+    amplifier,
+    envelope,
+    values,
+    sources,
+    set,
+    follow,
+    tilt,
+    boost,
+    retime,
+    end,
+    free,
+  };
 }
 
 /** A synthesizer that plays one note at a time: the bass machines and the leads */
@@ -720,7 +823,6 @@ function createMono(
   const oscillators = tunings.map((detune) => new OscillatorNode(context, { frequency: 82, detune }));
   const recorded = track.wave ?? 'sawtooth';
   let sound = settings.wave ?? recorded;
-  const organ = waveOf(context, BASS_WAVE);
 
   // The FM sound of the bass: a second oscillator moves the pitch of the first one very fast.
   // How far it moves it falls after the note is struck, which makes the pluck.
@@ -782,12 +884,6 @@ function createMono(
   /** Every oscillator that follows the pitch of the note */
   const pitched = () => [...oscillators, modulator, ...extras, ...lows];
 
-  // Sounds that are neither a plain waveform nor made by FM, as the loudness of their overtones.
-  // The soft one is the lead of Trust Me I Am Doctor as it was measured from the recording.
-  const tables: Partial<Record<Wave, PeriodicWave>> = {
-    soft: waveOf(context, [1, 0.28, 0.14, 0.056, 0.035, 0.022, 0.013]),
-    hollow: waveOf(context, [1, 0, 0.45, 0, 0.25, 0, 0.12, 0, 0.06]),
-  };
   const vibrato = new OscillatorNode(context, { frequency: 5.4 });
   const waver = new GainNode(context, { gain: 0 });
   vibrato.connect(waver);
@@ -814,9 +910,9 @@ function createMono(
     );
     air.gain.setTargetAtTime(wave === 'octave' ? 8 : 0, context.currentTime, 0.015);
     for (const oscillator of oscillators) {
-      const table = wave === 'perc' ? organ : tables[wave];
+      const table = wave === 'perc' ? BASS_WAVE : LEAD_WAVES[wave];
       if (pulse) oscillator.type = wave === 'saw' ? 'sawtooth' : wave === 'tri' ? 'triangle' : 'square';
-      else if (table) oscillator.setPeriodicWave(table);
+      else if (table) oscillator.setPeriodicWave(waveOf(context, table));
       else oscillator.type = SHAPES[wave] ?? 'sawtooth';
     }
     // The sine wavers like a voice, the soft sound only a little
@@ -931,7 +1027,10 @@ function createMono(
 
     stop(time) {
       for (const source of [...pitched(), ...subs, ...noises, vibrato, ...strip.sources]) source.stop(time);
+      strip.end(time);
     },
+
+    free: strip.free,
   };
 }
 
@@ -1014,11 +1113,6 @@ function createPoly(
     lfo.start();
     return { lfo, depth };
   });
-  // Softer than a sawtooth wave, like a voice before the mouth shapes it
-  const glottis = waveOf(
-    context,
-    Array.from({ length: 48 }, (_, index) => 1 / (index + 1) ** 1.35)
-  );
   // The sidechain: every kick of the drum machine pushes the sound down, and it swells back up
   const duck = new GainNode(context);
   duck.connect(strip.input);
@@ -1029,16 +1123,6 @@ function createPoly(
   wet.connect(plain);
   plain.connect(duck);
 
-  const pulse = waveOf(
-    context,
-    Array.from({ length: 40 }, (_, index) => Math.sin((index + 1) * Math.PI * 0.22) / (index + 1))
-  );
-  // The organs: the drawbars of each as the loudness of the overtones
-  const organs: Partial<Record<Wave, PeriodicWave>> = {
-    drawbar: waveOf(context, [1, 0.8, 0.5, 0.35, 0, 0.25, 0, 0.2]),
-    houseorgan: waveOf(context, [1, 0.55, 0.08, 0.3, 0, 0, 0, 0.06]),
-    percorgan: waveOf(context, [1, 0.25, 0.6, 0.1]),
-  };
   const organ = track.voice === 'organ';
   let sound = settings.wave ?? track.wave ?? 'analog';
 
@@ -1082,19 +1166,6 @@ function createPoly(
   }
   if (synthesized && !filtered) strip.set('cutoff', values.bright);
 
-  // The pulse wave of the sound chip, by how much of each cycle it is high. Half is a square wave.
-  const pulses = new Map<number, PeriodicWave>();
-  function pulseOf(duty: number) {
-    const key = Math.round(duty * 100);
-    if (!pulses.has(key)) {
-      const real = new Float32Array(65).map((_, index) =>
-        index ? Math.sin((index * Math.PI * key) / 100) / index : 0
-      );
-      pulses.set(key, context.createPeriodicWave(real, new Float32Array(65)));
-    }
-    return pulses.get(key)!;
-  }
-
   /**
    * A chord of the sound chip: one oscillator that jumps from note to note of the chord, as
    * fast as the Arp knob says. The original changes note on every frame of the television.
@@ -1104,7 +1175,7 @@ function createPoly(
     const oscillator = new OscillatorNode(context, { frequency: frequencyOf(notes[0]) });
     if (sound === 'saw') oscillator.type = 'sawtooth';
     else if (sound === 'tri') oscillator.type = 'triangle';
-    else oscillator.setPeriodicWave(pulseOf(0.5 - values.pulse * 0.42));
+    else oscillator.setPeriodicWave(pulseOf(context, 0.5 - values.pulse * 0.42));
     const end = last + 0.2;
     for (let count = 1; time + count * tick < end; count += 1) {
       oscillator.frequency.setValueAtTime(frequencyOf(notes[count % notes.length]), time + count * tick);
@@ -1121,43 +1192,15 @@ function createPoly(
     ring(oscillator);
   }
 
-  // The pianos, as the loudness of the overtones of the body of a note and of its strike.
-  // The digital one is the piano of Ocean as it was measured from the recording.
-  const pianos: Partial<Record<Wave, { body: PeriodicWave; strike: PeriodicWave; hard: number }>> = {
-    digital: {
-      body: waveOf(context, [1, 0.4, 0.15, 0.08, 0.1, 0.04, 0.02]),
-      strike: waveOf(
-        context,
-        [0, 0, 0.3, 0.2, 0.35, 0.25, 0.25, 0.2, 0.15, 0.1, 0.08, 0.06, 0.1, 0.05, 0.08]
-      ),
-      hard: 0.4,
-    },
-    // An electric piano: a soft note, and a bell high above it when it is struck
-    electric: {
-      body: waveOf(context, [1, 0.14, 0.05, 0.02]),
-      strike: waveOf(context, [0, 0, 0, 0, 0, 0, 0.35, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0.15]),
-      hard: 0.45,
-    },
-    // The bright, hard piano of house music
-    house: {
-      body: waveOf(context, [1, 0.75, 0.55, 0.42, 0.34, 0.26, 0.2, 0.16, 0.12, 0.1, 0.08, 0.06]),
-      strike: waveOf(
-        context,
-        Array.from({ length: 24 }, (_, index) => (index < 3 ? 0 : 0.5 / (1 + index * 0.15)))
-      ),
-      hard: 0.9,
-    },
-  };
-
   /** A note of the piano: struck, then fading for as long as it is held, the high notes faster */
   function playKey(note: number, time: number, last: number, velocity: number) {
-    const { body, strike, hard } = pianos[sound] ?? pianos.digital!;
+    const { body, strike, hard } = PIANOS[sound] ?? PIANOS.digital!;
     const quick = 2 ** ((60 - note) / 24);
     const fade = (0.12 + values.decay * 1.3) * quick;
     const release = 0.03 + values.release * 0.5;
     const level = 0.11 * velocity;
     const end = Math.max(last, time + 0.03);
-    const layers: [PeriodicWave, number, number, number[]][] = [
+    const layers: [number[], number, number, number[]][] = [
       [body, level, fade, [-2.5, 2.5]],
       [strike, level * hard, (0.05 + values.decay * 0.16) * quick, [0]],
     ];
@@ -1170,7 +1213,7 @@ function createPoly(
       gain.connect(mix);
       for (const detune of tunings) {
         const oscillator = new OscillatorNode(context, { frequency: frequencyOf(note), detune });
-        oscillator.setPeriodicWave(wave);
+        oscillator.setPeriodicWave(waveOf(context, wave));
         oscillator.connect(gain);
         oscillator.start(time);
         oscillator.stop(end + release * 6);
@@ -1310,10 +1353,10 @@ function createPoly(
         stack.forEach((detune, row) => {
           const oscillator = new OscillatorNode(context, { frequency: frequencyOf(note), detune });
           if (choir) {
-            oscillator.setPeriodicWave(glottis);
+            oscillator.setPeriodicWave(waveOf(context, GLOTTIS));
             vibratos[row].depth.connect(oscillator.detune);
-          } else if (organ) oscillator.setPeriodicWave(organs[sound] ?? organs.drawbar!);
-          else if (sound === 'pulse') oscillator.setPeriodicWave(pulse);
+          } else if (organ) oscillator.setPeriodicWave(waveOf(context, ORGANS[sound] ?? ORGANS.drawbar!));
+          else if (sound === 'pulse') oscillator.setPeriodicWave(waveOf(context, PULSE_WAVE));
           else oscillator.type = arp && sound === 'square' ? 'square' : 'sawtooth';
           oscillator.connect(gain);
           oscillator.start(from);
@@ -1326,6 +1369,12 @@ function createPoly(
     stop(time) {
       for (const source of [...ringing, ...lfos, ...vibratos.map(({ lfo }) => lfo), ...strip.sources])
         source.stop(time);
+      endCrusher(crusher, time);
+    },
+
+    free() {
+      crusher?.disconnect();
+      strip.free();
     },
   };
 }
@@ -1439,7 +1488,13 @@ function createChannel(context: BaseAudioContext, output: AudioNode) {
     [right.gain, mix.pan < 0.5 ? Math.cos((0.5 - mix.pan) * Math.PI) : 1],
   ];
 
-  return { input, meter, targets };
+  /** Lets go of the sound. A level meter would keep the channel running although it is not heard. */
+  function free() {
+    volume.disconnect();
+    joined.disconnect();
+  }
+
+  return { input, meter, targets, free };
 }
 
 /** The stages of the master bus, which every track plays through */
@@ -1602,8 +1657,21 @@ export function createEngine(
     /** Fades out and frees the machines */
     stop() {
       master.gain.setTargetAtTime(0, context.currentTime, 0.01);
-      for (const machine of Object.values(machines)) machine.stop(context.currentTime + 0.1);
-      setTimeout(() => master.disconnect(), 150);
+      const end = context.currentTime + 0.1;
+      for (const machine of Object.values(machines)) machine.stop(end);
+      // The bitcrushers have to run once more to end. A silent source that ends after them tells
+      // when they have, also when the audio is late.
+      const last = new ConstantSourceNode(context, { offset: 0 });
+      last.connect(master);
+      last.addEventListener('ended', () => {
+        // Before the rest: a bitcrusher that is cut off elsewhere stays in memory
+        for (const machine of Object.values(machines)) machine.free?.();
+        for (const { free } of Object.values(channels)) free();
+        sides.disconnect();
+        master.disconnect();
+      });
+      last.start();
+      last.stop(end + 0.05);
     },
   };
 }

@@ -280,6 +280,94 @@ test.describe('Player', () => {
     await expect(position).toHaveText(`${String(Math.floor(song.bars / 2) + 1).padStart(3, '0')}/${last}`);
   });
 
+  test('a seek while playing leaves nothing of the last start behind', async ({ page }) => {
+    const machine = page.locator('.machine');
+    // The nodes of the bitcrusher, which the browser frees only when they end
+    const crushers = new Set<string>();
+    const devtools = await page.context().newCDPSession(page);
+    devtools.on('WebAudio.audioNodeCreated', ({ node }) => {
+      if (node.nodeType.startsWith('AudioWorklet')) crushers.add(node.nodeId);
+    });
+    devtools.on('WebAudio.audioNodeWillBeDestroyed', ({ nodeId }) => crushers.delete(nodeId));
+    await devtools.send('WebAudio.enable');
+    await page.evaluate(() => {
+      const counts = { draws: 0, frames: 0, waves: 0 };
+      Object.assign(window, { counts });
+      const pen = document.querySelector<HTMLCanvasElement>('.display canvas')!.getContext('2d')!;
+      const clear = pen.clearRect.bind(pen);
+      pen.clearRect = (...box) => {
+        counts.draws += 1;
+        clear(...box);
+      };
+      const make = BaseAudioContext.prototype.createPeriodicWave;
+      BaseAudioContext.prototype.createPeriodicWave = function (...parts) {
+        counts.waves += 1;
+        return make.apply(this, parts);
+      };
+      const tick = () => {
+        counts.frames += 1;
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    const counts = () =>
+      page.evaluate(
+        () => (window as unknown as { counts: Record<'draws' | 'frames' | 'waves', number> }).counts
+      );
+
+    // This track has bitcrushers, a choir and organs
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Trust Me I Am Doctor' }).click();
+    await machine.locator('.play').click();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    expect(crushers.size).toBeGreaterThan(0);
+
+    const map = machine.getByRole('slider', { name: 'Position in the song' });
+    await map.focus();
+    for (let press = 0; press < 10; press += 1) {
+      await page.keyboard.press(press % 2 ? 'ArrowLeft' : 'ArrowRight');
+    }
+    await expect(machine).toHaveAttribute('data-playing', '');
+
+    const before = await counts();
+    await page.waitForTimeout(500);
+    const after = await counts();
+    // One drawing for each picture, however many times the song was started
+    expect(after.draws - before.draws).toBeLessThanOrEqual(after.frames - before.frames + 2);
+    // Every waveform is made once, and not again for each start
+    expect(after.waves).toBeLessThan(10);
+
+    await machine.locator('.play').click();
+    await expect(async () => {
+      await devtools.send('HeapProfiler.collectGarbage');
+      expect(crushers.size).toBe(0);
+    }).toPass({ timeout: 10_000 });
+  });
+
+  test('song is silent while its map is dragged and goes on where it is let go', async ({ page }) => {
+    const machine = page.locator('.machine');
+    await machine.locator('.play').click();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    const map = machine.getByRole('slider', { name: 'Position in the song' });
+    await map.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    const box = (await map.boundingBox())!;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width / 4, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, y, { steps: 5 });
+    await expect(machine).not.toHaveAttribute('data-playing');
+    const middle = `${String(Math.floor(song.bars / 2) + 1).padStart(3, '0')}/${last}`;
+    await expect(machine.locator('output')).toHaveText(middle);
+    await page.mouse.up();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    await expect(machine.locator('output')).toHaveText(middle);
+
+    // A song that is stopped stays so
+    await machine.locator('.play').click();
+    await page.mouse.click(box.x + box.width / 4, y);
+    await expect(machine).not.toHaveAttribute('data-playing');
+  });
+
   test('master bus has a compressor, a tape and a noise reduction for every track', async ({ page }) => {
     await page.goto('/');
     const master = page.locator('.machine').getByRole('group', { name: 'Master' });
