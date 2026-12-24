@@ -562,6 +562,58 @@ test.describe('Player', () => {
     await stopped();
   });
 
+  test('names of the tracks and the buttons of the machines fit at every width', async ({ page }) => {
+    const machine = page.locator('.machine');
+    // Around these widths the row of the player or the machines beside each other have the least room
+    for (const width of [320, 390, 720, 765, 940, 960, 1120, 1200, 1360, 1366, 1440, 1500, 1650, 1880]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.reload();
+      await page.evaluate(() => document.fonts.ready);
+      const name = machine.locator('.chosen .name');
+      const letters = () => name.evaluate((element) => getComputedStyle(element).fontSize);
+      const atFirst = await letters();
+      const wrong = await machine.evaluate((root) => {
+        const found: string[] = [];
+        const name = root.querySelector('.chosen .name')!;
+        const check = (when: string) => {
+          if (name.scrollWidth > name.clientWidth) found.push(`${when}: the name is cut`);
+          for (const button of root.querySelectorAll('.deck:not([hidden]) :is(.wave, .switch)')) {
+            const inner = button.getBoundingClientRect();
+            const outer = button.closest('.unit')!.getBoundingClientRect();
+            const inside =
+              inner.left >= outer.left && inner.right <= outer.right && inner.bottom <= outer.bottom;
+            if (!inside || button.scrollWidth > button.clientWidth) {
+              found.push(`${when}: ${button.textContent!.trim()}`);
+            }
+          }
+        };
+        check('at first');
+        for (const mixers of [true, false]) {
+          root.toggleAttribute('data-mixers', mixers);
+          for (const option of root.querySelectorAll<HTMLElement>('[role="option"]')) {
+            option.click();
+            check(`${option.textContent!.trim()}${mixers ? ' with mixers' : ''}`);
+          }
+        }
+        root.querySelector<HTMLElement>('[role="option"]')!.click();
+        return found;
+      });
+      expect(wrong, `${width} px`).toEqual([]);
+      // The first track looks the same when the page opens and when it is chosen
+      expect(await letters(), `${width} px`).toBe(atFirst);
+    }
+  });
+
+  test('every sound of the JP-8000 can be chosen with the mouse', async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 });
+    const machine = page.locator('.machine');
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Last Barrel' }).click();
+    const fifth = machine.locator('[data-deck="lastbarrel"]').getByRole('button', { name: 'Fifth' });
+    await fifth.click({ timeout: 3000 });
+    await expect(fifth).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('master bus has a compressor, a tape and a noise reduction for every track', async ({ page }) => {
     await page.goto('/');
     const master = page.locator('.machine').getByRole('group', { name: 'Master' });

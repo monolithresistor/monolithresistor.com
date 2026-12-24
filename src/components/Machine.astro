@@ -20,6 +20,8 @@ import {
 const soundsOf = (voice: string) => (voice in SOUNDS ? SOUNDS[voice as keyof typeof SOUNDS] : undefined);
 const steps = Array.from({ length: STEPS }, (_, index) => index);
 const first = songs[0];
+/** A long name is written smaller where the menu is narrow */
+const isLong = (title: string) => title.length > 12;
 
 const decks = songs.map((song) => {
   const bars = Array.from({ length: song.bars }, (_, index) => index);
@@ -50,7 +52,7 @@ const decks = songs.map((song) => {
         </h2>
         <div class="track">
           <button
-            class="chosen"
+            class:list={['chosen', { long: isLong(first.title) }]}
             type="button"
             role="combobox"
             aria-haspopup="listbox"
@@ -73,6 +75,7 @@ const decks = songs.map((song) => {
                 aria-selected={song === first ? 'true' : 'false'}
                 tabindex="-1"
                 data-song={song.id}
+                data-long={isLong(song.title) ? '' : undefined}
               >
                 {song.title}
               </li>
@@ -927,7 +930,7 @@ const decks = songs.map((song) => {
       const title = option.textContent!.trim();
       chosen.querySelector('.name')!.textContent = title;
       // A long name is written smaller, so that all of it fits
-      chosen.classList.toggle('long', title.length > 12);
+      chosen.classList.toggle('long', 'long' in option.dataset);
       openTracks(false);
       chosen.focus();
       select(songs.find(({ id }) => id === option.dataset.song)!);
@@ -1210,6 +1213,7 @@ const decks = songs.map((song) => {
   }
 
   .title {
+    grid-column: 2 / -1;
     min-width: 0;
   }
 
@@ -1357,8 +1361,11 @@ const decks = songs.map((song) => {
 
   /* The scope, the level meter or the spectrum, in a box like those of the tempo and the bar */
   .display {
+    /* What the rest of the row needs for the longest name. The display takes what is left. */
+    --others: 37.4rem;
+
     display: none;
-    width: 9rem;
+    width: clamp(3.5rem, 100cqi - var(--others), 9rem);
     height: var(--tall);
     padding: 0;
     border: 3px solid var(--white);
@@ -1639,9 +1646,11 @@ const decks = songs.map((song) => {
   }
 
   /* Three sounds side by side need smaller letters than two */
-  /* Three sounds: each as wide as its name needs, and they share what is left over */
+  /* Three sounds: each as wide as its name needs, and they share what is left over. Those that do
+     not fit beside the others go on the next line. */
   .pair:has(:nth-child(3)) {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.25rem;
   }
 
@@ -1882,10 +1891,6 @@ const decks = songs.map((song) => {
       padding: 0.8rem;
     }
 
-    .readout {
-      grid-column: auto;
-    }
-
     /* Larger lamps where there is room */
     .vu {
       --gaps: repeating-linear-gradient(to top, #000 0 4px, transparent 4px 5px);
@@ -1918,6 +1923,32 @@ const decks = songs.map((song) => {
     }
   }
 
+  /*
+   * The tempo and the bar come beside the menu once every name fits there, too. The page has more
+   * room around the player when the menu of the site is beside it, so that takes a wider page.
+   */
+  @media (max-width: 61.99em) {
+    @container (min-width: 36.6rem) {
+      .title,
+      .readout {
+        grid-column: auto;
+      }
+    }
+  }
+
+  @media (min-width: 62em) {
+    .display {
+      --others: 40.6rem;
+    }
+
+    @container (min-width: 39.8rem) {
+      .title,
+      .readout {
+        grid-column: auto;
+      }
+    }
+  }
+
   @container (min-width: 44rem) {
     .display,
     .song .fits-1 {
@@ -1929,8 +1960,29 @@ const decks = songs.map((song) => {
     }
   }
 
+  /*
+   * The panels are at their narrowest where three of them have just come side by side beside the
+   * menu of the site. The sounds and the kits stay on one line there with less room around them.
+   */
+  @media (min-width: 62em) {
+    @container (min-width: 44rem) and (max-width: 47.5rem) {
+      .pair:has(:nth-child(3)) {
+        gap: 0.1rem;
+      }
+
+      .pair:has(:nth-child(3)) .wave {
+        padding-inline: 0;
+      }
+
+      .pair:has(:nth-child(4)) .wave {
+        font-size: 0.6em;
+        line-height: 1.67;
+      }
+    }
+  }
+
   /* A long name fits at its full size once the menu is wide */
-  @container (min-width: 56rem) {
+  @container (min-width: 56.7rem) {
     .chosen.long .name {
       font-size: 1em;
     }
