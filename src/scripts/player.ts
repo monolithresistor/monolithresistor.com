@@ -1,6 +1,7 @@
 // The band's tracks as drum machines and synthesizers that play in the browser.
 // A song is data: src/data/<song>.json holds its machines and their notes, and
 // public/<song> the drum samples. Both were taken from the band's own multitrack recordings.
+import aluminium from '../data/aluminium.json';
 import bringhere from '../data/bringhere.json';
 import dials from '../data/dials.json';
 import electrostatic from '../data/electrostatic.json';
@@ -228,6 +229,7 @@ export const songs = [
   dials,
   ocean,
   insider,
+  aluminium,
 ] as unknown as Song[];
 
 /** Length of a sixteenth note in seconds */

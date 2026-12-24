@@ -33,6 +33,7 @@ test.describe('Player', () => {
       'Dials',
       'Ocean',
       'Insider',
+      'A Luminium',
     ]);
     await expect(machine.getByRole('option', { name: 'Electrostatic' })).toBeFocused();
     await expect.poll(turn).toBe('matrix(0, 1, -1, 0, 0, 0)');
@@ -115,6 +116,12 @@ test.describe('Player', () => {
         `/insider/${drum}.wav`,
         `/insider/tr909/${drum}.wav`,
         `/insider/tr606/${drum}.wav`,
+      ]),
+      // The three kits of the eighth track
+      ...['bd', 'sd', 'ch', 'oh'].flatMap((drum) => [
+        `/aluminium/${drum}.wav`,
+        `/aluminium/tr808/${drum}.wav`,
+        `/aluminium/tr909/${drum}.wav`,
       ]),
     ];
     for (const sample of samples) {
