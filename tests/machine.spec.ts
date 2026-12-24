@@ -316,8 +316,27 @@ test.describe('Player', () => {
       await size(deck.locator('[data-synth="bass"] .knobs .dial').first())
     );
     // The drum machine has only a volume for each of its sounds
-    await expect(mixer('drums').locator('.knob')).toHaveText(['Kick', 'Snare', 'Rim', 'Hat', 'Clap']);
-    await expect(mixer('drums').getByRole('slider', { name: 'Mixer Kick' })).toHaveValue('80');
+    // and its kick a tone and a length, in a group of its own
+    await expect(mixer('drums').locator('.knob')).toHaveText([
+      'Vol',
+      'Tone',
+      'Len',
+      'Snare',
+      'Rim',
+      'Hat',
+      'Clap',
+    ]);
+    const kick = mixer('drums').getByRole('group', { name: 'Kick' });
+    await expect(kick.locator('.legend')).toHaveText('Kick');
+    await expect(kick.getByRole('slider', { name: 'Mixer Kick', exact: true })).toHaveValue('80');
+    await expect(kick.getByRole('slider', { name: 'Mixer Kick tone' })).toHaveValue('50');
+    await expect(kick.getByRole('slider', { name: 'Mixer Kick length' })).toHaveValue('100');
+    // The mixer is the bottom of the panel, in black on white
+    await expect(bass).toHaveCSS('background-color', 'rgb(242, 242, 238)');
+    await expect(bass).toHaveCSS('color', 'rgb(0, 0, 0)');
+    const bottom = (of: ReturnType<typeof bass.locator>) =>
+      of.evaluate((element) => Math.round(element.getBoundingClientRect().bottom));
+    expect(await bottom(bass)).toBe((await bottom(deck.locator('[data-track="bass"]'))) - 3);
     await expect(deck.locator('.vu')).toHaveCount(3);
 
     // The knobs turn with the keyboard and the mouse, and a double click puts them back
@@ -344,9 +363,13 @@ test.describe('Player', () => {
     await expect.poll(() => lit('bass')).toBe(0);
     await page.keyboard.press('End');
     await expect.poll(() => lit('bass')).toBeGreaterThan(0);
+    // The tone and the length of the kick turn while it plays
+    await kick.getByRole('slider', { name: 'Mixer Kick tone' }).fill('90');
+    await kick.getByRole('slider', { name: 'Mixer Kick length' }).fill('10');
+    await expect.poll(() => lit('drums')).toBeGreaterThan(0);
     for (const drum of ['Kick', 'Snare', 'Rim', 'Hat', 'Clap']) {
       await mixer('drums')
-        .getByRole('slider', { name: `Mixer ${drum}` })
+        .getByRole('slider', { name: `Mixer ${drum}`, exact: true })
         .fill('0');
     }
     await expect.poll(() => lit('drums')).toBe(0);

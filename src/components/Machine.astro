@@ -2,6 +2,7 @@
 // The band's tracks played live by drum machines and synthesizers.
 // The songs and their sound are made in src/scripts/player.ts.
 import {
+  KICK,
   KNOB_NAMES,
   MASTERING,
   MIX,
@@ -193,9 +194,45 @@ const decks = songs.map((song) => {
                     </div>
                   </div>
                 )}
-                <div class="mix" role="group" aria-label="Mixer">
+                <div
+                  class="mix"
+                  role="group"
+                  aria-label="Mixer"
+                  style={`--knobs:${Math.max(7, track.sounds.length + 2)}`}
+                >
                   <span class="vu" data-meter={track.id} aria-hidden="true" />
-                  {track.sounds.map((sound) => (
+                  {/* The kick has a tone and a length as well as a volume */}
+                  <div class="group" role="group" aria-label={track.sounds[0].label}>
+                    <span class="legend" aria-hidden="true">
+                      {track.sounds[0].label}
+                    </span>
+                    {[
+                      {
+                        name: 'Vol',
+                        label: '',
+                        value: MIX.level,
+                        data: { 'data-level': track.sounds[0].id },
+                      },
+                      { name: 'Tone', label: ' tone', value: KICK.tone, data: { 'data-kick': 'tone' } },
+                      { name: 'Len', label: ' length', value: KICK.length, data: { 'data-kick': 'length' } },
+                    ].map(({ name, label, value, data }) => (
+                      <label class="knob">
+                        <span class="dial" style={`--v:${value}`}>
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={value * 100}
+                            aria-label={`Mixer ${track.sounds[0].label}${label}`}
+                            data-default={value * 100}
+                            {...data}
+                          />
+                        </span>
+                        <span>{name}</span>
+                      </label>
+                    ))}
+                  </div>
+                  {track.sounds.slice(1).map((sound) => (
                     <label class="knob">
                       <span class="dial" style={`--v:${MIX.level}`}>
                         <input
@@ -978,7 +1015,7 @@ const decks = songs.map((song) => {
       for (const input of own.deck.querySelectorAll<HTMLInputElement>('.mix input')) {
         const dial = input.parentElement!;
         const track = trackOf(input);
-        const { mix, level } = input.dataset;
+        const { mix, level, kick } = input.dataset;
 
         handle(input, (value) => {
           input.value = String(Math.round(Math.min(100, Math.max(0, value))));
@@ -987,6 +1024,9 @@ const decks = songs.map((song) => {
           if (level) {
             settings[track].levels[level] = to;
             machines(own)?.[track].setLevel?.(level, to);
+          } else if (kick) {
+            settings[track].kick[kick as 'tone' | 'length'] = to;
+            machines(own)?.[track].setKick?.(kick as 'tone' | 'length', to);
           } else {
             settings[track].mix[mix as keyof Mix] = to;
             if (own === deck) engine?.setMix(track, mix as keyof Mix, to);
@@ -1361,14 +1401,29 @@ const decks = songs.map((song) => {
     mix-blend-mode: screen;
   }
 
-  /* The mixer of a machine: knobs smaller than those of its sound, and a level meter beside the volume */
+  /*
+   * The mixer of a machine is the bottom of its panel, in black on white. Its knobs are smaller
+   * than those of the sound, so that seven of them fit beside the level meter.
+   */
+  .unit {
+    display: flex;
+    flex-direction: column;
+  }
+
   .mix {
+    /* Room above a knob for the name of a group of knobs */
+    --head: 0.55rem;
+
     display: grid;
-    grid-template-columns: auto repeat(6, minmax(0, 1fr));
-    gap: 0.2rem;
-    margin-top: 0.7rem;
-    padding-top: 0.6rem;
-    border-top: 2px solid var(--grey);
+    grid-template-columns: auto repeat(var(--knobs, 7), minmax(0, 1fr));
+    column-gap: 0.1rem;
+    /* Down to the edges of the panel, and at its bottom when the panel beside it is taller */
+    margin: auto -0.5rem -0.5rem;
+    padding: 0.5rem 0.3rem 0.4rem;
+    /* The room between the knobs of the sound and the mixer */
+    border-top: 0.7rem solid var(--black);
+    color: var(--black);
+    background: var(--white);
     text-align: center;
     text-transform: uppercase;
   }
@@ -1385,6 +1440,31 @@ const decks = songs.map((song) => {
 
   .mix .dial::after {
     inset: -5px;
+    background: repeating-conic-gradient(from -136.5deg, var(--black) 0 3deg, transparent 3deg 27deg);
+  }
+
+  /* The knobs of the kick are in a frame that has its name */
+  .group {
+    position: relative;
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: span 3;
+    padding: var(--head) 0 0.15rem;
+    border: 2px solid;
+  }
+
+  .legend {
+    position: absolute;
+    top: -0.5em;
+    left: 0.3rem;
+    padding: 0 0.2rem;
+    background: var(--white);
+    font-size: 0.75rem;
+  }
+
+  /* The other knobs and the level meter are as far down as the ones in the frame */
+  .mix:has(.group) > :not(.group) {
+    margin-top: calc(var(--head) + 2px);
   }
 
   /* Ten lamps from green through yellow to red, lit as far up as the machine is loud */
@@ -1395,7 +1475,10 @@ const decks = songs.map((song) => {
     position: relative;
     width: 6px;
     height: 40px;
-    margin: 4px 0.2rem 0 0;
+    margin: 4px 0.3rem 0 0.2rem;
+    /* The lamps that are not lit are dark */
+    background: var(--black);
+    box-shadow: 0 0 0 2px var(--black);
   }
 
   .vu::before,
@@ -1694,7 +1777,6 @@ const decks = songs.map((song) => {
 
       width: 8px;
       height: 50px;
-      margin-top: 2px;
     }
 
     /* The menu is at its narrowest where the tempo and the bar have just come beside it */
