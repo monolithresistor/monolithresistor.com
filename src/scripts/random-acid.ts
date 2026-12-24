@@ -317,6 +317,7 @@ export function randomAcid(base: Song): Song {
     id: 'randomacid',
     title: 'Random Acid Song',
     samples: base.id,
+    tempo: [100, 150],
     generate: () => write(song, seeded(Math.floor(Math.random() * 2 ** 32))),
   };
   // Its bass has a sub and a bitcrusher where the bass of Electrostatic has its drive and its

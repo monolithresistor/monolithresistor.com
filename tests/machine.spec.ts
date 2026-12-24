@@ -604,9 +604,24 @@ test.describe('Player', () => {
     await play.click();
     await expect(deck.locator('.now').first()).toBeVisible();
     for (const knob of ['Sub', 'Bit']) await deck.getByRole('slider', { name: knob }).fill('80');
+    // Its tempo can be changed while it plays, between 100 and 150
+    const tempo = machine.getByRole('slider', { name: 'Tempo' });
+    await expect(tempo).toHaveAttribute('min', '100');
+    await expect(tempo).toHaveAttribute('max', '150');
+    await expect(tempo).toHaveValue('120');
+    await tempo.fill('150');
+    await expect(machine.getByText('150 BPM')).toBeVisible();
+    await tempo.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(machine.getByText('149 BPM')).toBeVisible();
     await page.waitForTimeout(500);
     await play.click();
     expect(await written()).toEqual(after);
+    // The tempo of a recording stays as it is
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Electrostatic' }).click();
+    await expect(machine.getByText(`${song.bpm} BPM`)).toBeVisible();
+    await expect(machine.getByRole('slider', { name: 'Tempo' })).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 

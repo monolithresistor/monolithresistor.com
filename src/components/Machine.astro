@@ -82,7 +82,11 @@ const decks = songs.map((song) => {
         <canvas width="69" height="24" aria-hidden="true"></canvas>
       </button>
       <div class="readout">
-        <span class="tempo">{first.bpm} BPM</span>
+        <span class="tempo">
+          <span class="bpm">{first.bpm} BPM</span>
+          {/* The tempo of a song that is made up can be changed, as a knob is turned */}
+          <input type="range" aria-label="Tempo" step="1" hidden />
+        </span>
         <output aria-label="Bar">001/{String(first.bars).padStart(3, '0')}</output>
       </div>
       <p class="about">Our tracks, played live in your browser. Mute the drums and turn the knobs.</p>
@@ -696,13 +700,64 @@ const decks = songs.map((song) => {
       deck.deck.hidden = false;
       root!.dataset.song = song.id;
       root!.querySelector('h2')!.textContent = song.title;
-      root!.querySelector('.tempo')!.textContent = `${song.bpm} BPM`;
+      showTempo();
       playButton.querySelector('.visually-hidden')!.textContent = `Play ${song.title}`;
       seek(0);
       if (playing) void play();
     }
 
     playButton.addEventListener('click', () => (engine ? stop() : void play()));
+
+    // The tempo, which can be changed in a song that has a slowest and a fastest tempo
+    const tempo = root.querySelector<HTMLElement>('.tempo')!;
+    const pace = tempo.querySelector('input')!;
+
+    function showTempo() {
+      const { song } = deck;
+      tempo.querySelector('.bpm')!.textContent = `${song.bpm} BPM`;
+      pace.hidden = !song.tempo;
+      tempo.classList.toggle('adjustable', Boolean(song.tempo));
+      if (!song.tempo) return;
+      [pace.min, pace.max] = song.tempo.map(String);
+      pace.value = String(song.bpm);
+      pace.dataset.default ??= String(song.bpm);
+    }
+
+    function setTempo(to: number) {
+      const { song } = deck;
+      if (!song.tempo || Number.isNaN(to)) return;
+      const next = Math.round(Math.min(song.tempo[1], Math.max(song.tempo[0], to)));
+      if (next !== song.bpm) {
+        // What the machines already have plays at the old tempo, and the song goes on from there
+        if (engine) {
+          startTime += (nextStep - startStep) * deck.step;
+          startStep = nextStep;
+        }
+        song.bpm = next;
+        deck.step = stepLength(song);
+        engine?.retime();
+      }
+      showTempo();
+    }
+
+    // The keyboard moves the slider inside the box, and the mouse or a finger drags it sideways
+    pace.addEventListener('input', () => setTempo(pace.valueAsNumber));
+    let dragged: { x: number; y: number; bpm: number } | undefined;
+    tempo.addEventListener('pointerdown', (event) => {
+      if (!deck.song.tempo) return;
+      tempo.setPointerCapture(event.pointerId);
+      dragged = { x: event.clientX, y: event.clientY, bpm: deck.song.bpm };
+      pace.focus({ preventScroll: true });
+      event.preventDefault();
+    });
+    tempo.addEventListener('pointermove', (event) => {
+      if (dragged && tempo.hasPointerCapture(event.pointerId)) {
+        setTempo(dragged.bpm + (event.clientX - dragged.x + dragged.y - event.clientY) * 0.25);
+      }
+    });
+    tempo.addEventListener('pointerup', () => (dragged = undefined));
+    tempo.addEventListener('pointercancel', () => (dragged = undefined));
+    tempo.addEventListener('dblclick', () => setTempo(Number(pace.dataset.default)));
 
     // The menu of tracks
     const chosen = root.querySelector<HTMLButtonElement>('.chosen')!;
@@ -1023,8 +1078,14 @@ const decks = songs.map((song) => {
     left: 0;
     z-index: 2;
     min-width: 100%;
+    /* Five tracks and half of the sixth, which tells that there are more, and the rest scroll */
+    max-height: min(calc((var(--size) + var(--room) * 1.2) * 5.5 + 6px), 60dvh);
     margin: 0;
     padding: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: currentColor var(--black);
+    scrollbar-width: thin;
     list-style: none;
   }
 
@@ -1118,7 +1179,40 @@ const decks = songs.map((song) => {
   }
 
   .tempo {
+    position: relative;
     color: var(--green);
+  }
+
+  .tempo input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* A tempo that can be changed is dragged sideways, and has arrows beside it */
+  .tempo.adjustable {
+    cursor: ew-resize;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .adjustable .bpm::before,
+  .adjustable .bpm::after {
+    font-size: 0.6em;
+    vertical-align: 0.15em;
+    opacity: 0.7;
+  }
+
+  .adjustable .bpm::before {
+    content: '< ';
+  }
+
+  .adjustable .bpm::after {
+    content: ' >';
   }
 
   [data-failed] .about::after {
@@ -1432,6 +1526,7 @@ const decks = songs.map((song) => {
   }
 
   .dial:has(:focus-visible),
+  .tempo:has(:focus-visible),
   :is(.play, .switch, .wave, .song, .chosen, .display):focus-visible {
     outline: 3px solid var(--accent);
     outline-offset: 3px;

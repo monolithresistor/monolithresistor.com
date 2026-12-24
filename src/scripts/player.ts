@@ -242,6 +242,8 @@ export interface Song {
   gain?: number;
   bars: number;
   tracks: Track[];
+  /** The slowest and the fastest tempo that the song can be set to, when its tempo can be changed */
+  tempo?: [number, number];
   /** The song whose samples this one plays, its own when left out */
   samples?: string;
   /** Makes the song anew, when it is made up and not taken from a recording: its patterns and its length */
@@ -449,6 +451,8 @@ interface Machine {
   setSound?(sound: string, on: boolean): void;
   /** Plays one sixteenth note of the song at the given time of the context */
   schedule(step: number, time: number): void;
+  /** Follows a change of the tempo of the song */
+  retime?(): void;
   stop(time: number): void;
 }
 
@@ -634,7 +638,12 @@ function createStrip(
     set('drive', values.drive);
   }
 
-  return { input: filters[0], amplifier, envelope, values, sources, set, follow, tilt, boost };
+  /** The delay repeats in time with the song, also when its tempo changes */
+  function retime(to: number) {
+    delay.delayTime.setTargetAtTime(to * 3, context.currentTime, 0.05);
+  }
+
+  return { input: filters[0], amplifier, envelope, values, sources, set, follow, tilt, boost, retime };
 }
 
 /** A synthesizer that plays one note at a time: the bass machines and the leads */
@@ -798,6 +807,10 @@ function createMono(
       shape.gain.setTargetAtTime(evened(wave), context.currentTime, 0.015);
     },
 
+    retime() {
+      strip.retime(stepLength(song));
+    },
+
     schedule(at, time) {
       const index = at % STEPS;
       if (index === 0) strip.follow(Math.floor(at / STEPS), time);
@@ -860,7 +873,7 @@ function createMono(
       if (!held)
         amplifier.gain.setTargetAtTime(
           0,
-          time + step * 0.55,
+          time + stepLength(song) * 0.55,
           pulse ? 0.012 + values.curve ** 2 * 1.2 : track.voice === 'lead' ? 0.05 : 0.012
         );
     },
@@ -1427,6 +1440,11 @@ export function createEngine(
     /** Plays one sixteenth note of the song at the given time of the context */
     schedule(step: number, time: number) {
       for (const machine of Object.values(machines)) machine.schedule(step, time);
+    },
+
+    /** Follows a change of the tempo of the song */
+    retime() {
+      for (const machine of Object.values(machines)) machine.retime?.();
     },
 
     /** Fades out and frees the machines */
