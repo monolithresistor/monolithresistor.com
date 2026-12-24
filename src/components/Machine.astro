@@ -1556,6 +1556,17 @@ const decks = songs.map((song) => {
     white-space: nowrap;
   }
 
+  /* Four kits fit the narrowest screen with still smaller letters and no room beside them */
+  .pair:has(:nth-child(4)) {
+    gap: 0.15rem;
+  }
+
+  .pair:has(:nth-child(4)) .wave {
+    font-size: 0.7em;
+    padding-inline: 0;
+    line-height: 1.43;
+  }
+
   .switch,
   .wave {
     padding: 0.15rem 0;

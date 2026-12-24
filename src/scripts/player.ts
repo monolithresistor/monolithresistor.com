@@ -58,7 +58,11 @@ export const SOUNDS = {
   },
   // The three waveforms of the oscillators of the Waldorf Pulse
   pulse: { label: 'Wave', group: 'Waveform', options: { pulse: 'Pulse', saw: 'Saw', tri: 'Triangle' } },
-  drums: { label: 'Kit', group: 'Kit', options: { tr909: 'TR-909', tr808: 'TR-808', tr606: 'TR-606' } },
+  drums: {
+    label: 'Kit',
+    group: 'Kit',
+    options: { tr909: 'TR-909', tr808: 'TR-808', tr606: 'TR-606', tr707: 'TR-707' },
+  },
 } as const;
 type Options<Voice extends keyof typeof SOUNDS> = keyof (typeof SOUNDS)[Voice]['options'];
 export type Wave =
@@ -164,7 +168,7 @@ export interface DrumTrack extends Base {
   kind: 'drums';
   sounds: { id: string; label: string }[];
   /**
-   * The kits that the machine can be switched between, the one of the recording first. The
+   * The kits that the machine can be switched between, the one that is on at first as the first. The
    * samples of the others are in a folder of their own: public/<song>/<kit>/<sound>.wav.
    */
   kits?: Wave[];
