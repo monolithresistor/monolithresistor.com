@@ -145,6 +145,31 @@ test.describe('site', () => {
     expect(errors).toEqual([]);
   });
 
+  test('front page image itself shows if the browser loses the WebGL context', async ({ page }) => {
+    // Counts the pictures that the effect draws
+    await page.addInitScript(() => {
+      const { drawArrays } = WebGLRenderingContext.prototype;
+      WebGLRenderingContext.prototype.drawArrays = function (...args) {
+        document.documentElement.dataset.drawn = String(
+          Number(document.documentElement.dataset.drawn ?? 0) + 1
+        );
+        drawArrays.apply(this, args);
+      };
+    });
+    await page.goto('/');
+    const html = page.locator('html');
+    const canvas = page.locator('.screen canvas');
+    await expect(html).toHaveAttribute('data-drawn', /./);
+    await canvas.evaluate((el: HTMLCanvasElement) =>
+      el.getContext('webgl')!.getExtension('WEBGL_lose_context')!.loseContext()
+    );
+    await expect(canvas).toBeHidden();
+    await expect(page.locator('.screen img')).toBeVisible();
+    const drawn = await html.getAttribute('data-drawn');
+    await page.waitForTimeout(300);
+    await expect(html).toHaveAttribute('data-drawn', drawn!);
+  });
+
   test('front page image shows the faces in turn on a phone', async ({ page }) => {
     const canvas = page.locator('.screen canvas');
     // All three faces fit a wide screen
@@ -274,6 +299,43 @@ test.describe('site', () => {
     expect(loaded).toEqual(expect.arrayContaining(['Concert One', 'Jersey 10', 'VT323']));
     expect(thirdParty).toEqual([]);
   });
+
+  for (const { path } of pages) {
+    test(`text of ${path} stays in place when the fonts load`, async ({ page }) => {
+      // The fonts wait until the page has been drawn without them
+      let release = () => {};
+      let painted = Promise.resolve();
+      await page.route(/\.woff2?$/, async (route) => {
+        await painted;
+        await route.continue();
+      });
+      for (const width of [390, 1400]) {
+        painted = new Promise((resolve) => (release = resolve));
+        await page.setViewportSize({ width, height: 850 });
+        await page.goto(path, { waitUntil: 'domcontentloaded' });
+        await expect
+          .poll(() => page.evaluate(() => performance.getEntriesByName('first-contentful-paint').length))
+          .toBe(1);
+        expect(await page.evaluate(() => document.fonts.check('20px VT323'))).toBe(false);
+        release();
+        await expect.poll(() => page.evaluate(() => document.fonts.check('20px VT323'))).toBe(true);
+        const shift = await page.evaluate(async () => {
+          await document.fonts.ready;
+          return new Promise<number>((resolve) => {
+            let sum = 0;
+            new PerformanceObserver((list) => {
+              for (const entry of list.getEntries()) {
+                sum += (entry as PerformanceEntry & { value: number }).value;
+              }
+            }).observe({ type: 'layout-shift', buffered: true });
+            setTimeout(() => resolve(sum), 300);
+          });
+        });
+        // Up to 0.1 is considered good
+        expect(shift, `${width} px`).toBeLessThan(0.1);
+      }
+    });
+  }
 });
 
 for (const { path, data } of pages.filter(({ data }) => data.players?.length)) {
@@ -353,6 +415,61 @@ for (const { path, data } of pages.filter(({ data }) => data.gallery?.length)) {
       await expect(canvas).toHaveCount(0);
     });
 
+    test('shows a touched photo in the EGA colours until another one is touched', async ({
+      browser,
+      baseURL,
+    }) => {
+      const context = await browser.newContext({
+        baseURL,
+        viewport: { width: 390, height: 700 },
+        hasTouch: true,
+        isMobile: true,
+      });
+      const page = await context.newPage();
+      await page.goto(path);
+      const canvas = page.locator('.gallery canvas');
+      const links = page.locator('.gallery a');
+      const dialog = page.getByRole('dialog');
+      for (const link of [links.nth(0), links.nth(1)]) {
+        await expect
+          .poll(() => link.locator('img').evaluate((el: HTMLImageElement) => el.naturalWidth))
+          .toBeGreaterThan(0);
+      }
+
+      // A tap opens the photo, and it is still in EGA graphics when the larger view closes
+      await links.nth(0).tap();
+      await expect(dialog).toBeVisible();
+      await expect(links.nth(0).locator('canvas')).toHaveCount(1);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      await expect(links.nth(0).locator('canvas')).toHaveCount(1);
+      // Nor does it change when something else is selected
+      await page.locator('nav a').first().focus();
+      await expect(links.nth(0).locator('canvas')).toHaveCount(1);
+
+      // A touch that scrolls the page turns the other photo into EGA graphics and does not open it
+      await links.nth(1).scrollIntoViewIfNeeded();
+      const box = (await links.nth(1).boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const before = await page.evaluate(() => scrollY);
+      const client = await context.newCDPSession(page);
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await expect(links.nth(1).locator('canvas')).toHaveCount(1);
+      for (let moved = 20; moved <= 200; moved += 20) {
+        await client.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x, y: y - moved }],
+        });
+      }
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(before);
+      await expect(dialog).toBeHidden();
+      await expect(links.nth(1).locator('canvas')).toHaveCount(1);
+      await expect(canvas).toHaveCount(1);
+      await context.close();
+    });
+
     test('opens photos in a larger view', async ({ page }) => {
       await page.goto(path);
       const dialog = page.getByRole('dialog');
@@ -370,6 +487,40 @@ for (const { path, data } of pages.filter(({ data }) => data.gallery?.length)) {
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
       await expect(page).toHaveURL(path);
+    });
+
+    test('stays in place behind an open photo', async ({ playwright, baseURL }) => {
+      // Playwright hides the scrollbars, and without them nothing could move sideways
+      const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+      const page = await browser.newPage({ baseURL });
+      const photo = page.locator('.gallery a').first();
+      const place = () => photo.evaluate((el) => [el.getBoundingClientRect().x, el.clientWidth, scrollY]);
+      // With a scrollbar, and in a window so high that there is none
+      for (const [height, scrolls] of [
+        [720, true],
+        [2000, false],
+      ] as const) {
+        await page.setViewportSize({ width: 1280, height });
+        await page.goto(path);
+        expect(await page.evaluate(() => innerWidth > document.documentElement.clientWidth)).toBe(scrolls);
+        const before = await place();
+        await photo.click();
+        await expect(page.getByRole('dialog')).toBeVisible();
+        expect(await place()).toEqual(before);
+        await page.mouse.wheel(0, 600);
+        // Long enough for the page to scroll, if it did
+        await page.waitForTimeout(500);
+        expect(await place()).toEqual(before);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toBeHidden();
+        expect(await place()).toEqual(before);
+        if (scrolls) {
+          // The page scrolls again when the photo is closed
+          await page.mouse.wheel(0, 600);
+          await expect.poll(async () => (await place())[2]).toBeGreaterThan(0);
+        }
+      }
+      await browser.close();
     });
   });
 }

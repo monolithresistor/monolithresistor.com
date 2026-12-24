@@ -1,6 +1,7 @@
 // Shows an image as if received with a bad antenna: snow, wobbling lines, interference and,
 // every now and then, a short loss of signal. Parts of it turn into ASCII graphics, and so does
-// the area around the mouse. Without WebGL the image itself stays visible.
+// the area around the mouse. Without WebGL the image itself stays visible, and it comes back if
+// the browser loses the WebGL context, such as when the graphics driver restarts.
 //
 // A wide image of several faces does not fit a narrow screen. There the picture changes from
 // one face to the next every few seconds, as if the channel changed, with a loss of signal.
@@ -188,9 +189,17 @@ export const badSignal = async (
   if (!gl) {
     return;
   }
+  // Without its context the canvas is white or stays on its last picture, so show the image below it
+  canvas.addEventListener('webglcontextlost', () => {
+    canvas.hidden = true;
+  });
   try {
     await Promise.all([image.decode(), document.fonts.load('20px VT323')]);
   } catch {
+    return;
+  }
+  // It can be lost already while the image loads
+  if (gl.isContextLost()) {
     return;
   }
 
@@ -287,6 +296,9 @@ export const badSignal = async (
   };
   const update = () => {
     cancelAnimationFrame(request);
+    if (gl.isContextLost()) {
+      return;
+    }
     if (still.matches) {
       draw(0);
     } else if (visible) {
@@ -295,6 +307,7 @@ export const badSignal = async (
   };
 
   still.addEventListener('change', update);
+  canvas.addEventListener('webglcontextlost', update);
   new ResizeObserver(update).observe(canvas);
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
