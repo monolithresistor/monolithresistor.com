@@ -566,12 +566,11 @@ test.describe('Player', () => {
     await stopped();
   });
 
-  test('names of the tracks and the buttons of the machines fit at every width', async ({ page }) => {
-    const machine = page.locator('.machine');
-    // Around these widths the row of the player or the machines beside each other have the least room
-    for (const width of [320, 390, 720, 765, 940, 960, 1120, 1200, 1360, 1366, 1440, 1500, 1650, 1880]) {
+  // Around these widths the row of the player or the machines beside each other have the least room
+  for (const width of [320, 390, 720, 765, 940, 960, 1120, 1200, 1360, 1366, 1440, 1500, 1650, 1880]) {
+    test(`names of the tracks and the buttons of the machines fit at ${width} px`, async ({ page }) => {
+      const machine = page.locator('.machine');
       await page.setViewportSize({ width, height: 900 });
-      await page.reload();
       await page.evaluate(() => document.fonts.ready);
       const name = machine.locator('.chosen .name');
       const letters = () => name.evaluate((element) => getComputedStyle(element).fontSize);
@@ -602,11 +601,11 @@ test.describe('Player', () => {
         root.querySelector<HTMLElement>('[role="option"]')!.click();
         return found;
       });
-      expect(wrong, `${width} px`).toEqual([]);
+      expect(wrong).toEqual([]);
       // The first track looks the same when the page opens and when it is chosen
-      expect(await letters(), `${width} px`).toBe(atFirst);
-    }
-  });
+      expect(await letters()).toBe(atFirst);
+    });
+  }
 
   test('every sound of the JP-8000 can be chosen with the mouse', async ({ page }) => {
     await page.setViewportSize({ width: 1400, height: 900 });
