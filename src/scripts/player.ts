@@ -42,6 +42,8 @@ export const SOUNDS = {
     options: { drawbar: 'Drawbar', houseorgan: 'House', percorgan: 'Perc' },
   },
   vox: { label: 'Sound', group: 'Sound', options: { speech: 'Speech', modem: 'Modem' } },
+  // The one loop of the guitar, named as the sounds of the other samplers are
+  guitar: { label: 'Sound', group: 'Sound', options: { riff: 'Riff' } },
   arp: {
     label: 'Sound',
     group: 'Sound',
@@ -67,6 +69,7 @@ export type Wave =
   | Options<'sampler'>
   | Options<'organ'>
   | Options<'vox'>
+  | Options<'guitar'>
   | Options<'arp'>
   | Options<'sid'>
   | Options<'piano'>
@@ -103,15 +106,15 @@ export const VOICES = {
   tb303: ['cutoff', 'resonance', 'env', 'drive', 'delay'],
   bass: ['cutoff', 'resonance', 'env', 'sub', 'delay'],
   lead: ['cutoff', 'resonance', 'env', 'decay', 'delay'],
-  sampler: ['bright', 'enhance', 'comp', 'bit', 'delay'],
+  sampler: ['bright', 'enhance', 'chorus', 'bit', 'delay'],
   organ: ['bright', 'enhance', 'attack', 'release', 'delay'],
   // A sampler for speech or noise: its filter is the one of a DJ mixer
-  vox: ['cutoff', 'resonance', 'comp', 'bit', 'delay'],
+  vox: ['cutoff', 'resonance', 'drive', 'bit', 'delay'],
   strings: ['bright', 'enhance', 'attack', 'release', 'duck'],
   // A synthesizer that plays the notes of a chord one after another
   arp: ['cutoff', 'resonance', 'attack', 'release', 'delay'],
   // A sampler for a loop of a guitar, with the filter of a DJ mixer
-  guitar: ['cutoff', 'attack', 'release', 'comp', 'enhance'],
+  guitar: ['cutoff', 'attack', 'release', 'enhance', 'delay'],
   // The sound chip of the Commodore 64: it plays the notes of a chord one at a time, so fast
   // that they are heard as a chord. PW is the width of its pulse wave.
   sid: ['cutoff', 'resonance', 'pulse', 'rate', 'delay'],
@@ -1028,7 +1031,8 @@ function createPoly(
   voice(sound, 0);
 
   /** Plays one bar of the loop. Bars that follow each other are joined just before the bar line. */
-  // The loop of the sampler goes through a compressor
+  // The loop of the sampler goes through a compressor. It has no knob: the mixer has one for the
+  // compressor of the channel, and the track file says how hard this one presses.
   const loops = new DynamicsCompressorNode(context, { knee: 8, ratio: 5, attack: 0.005, release: 0.15 });
   // After it comes the bitcrusher, in the machines that have its knob
   const crusher =
