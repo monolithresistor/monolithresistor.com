@@ -9,6 +9,7 @@ import europa from '../data/europa.json';
 import insider from '../data/insider.json';
 import ocean from '../data/ocean.json';
 import trustmeiamdoctor from '../data/trustmeiamdoctor.json';
+import { randomAcid } from './random-acid';
 
 export const STEPS = 16;
 /** The sounds that an instrument can be switched between, and the name of the switch */
@@ -241,9 +242,15 @@ export interface Song {
   gain?: number;
   bars: number;
   tracks: Track[];
+  /** The slowest and the fastest tempo that the song can be set to, when its tempo can be changed */
+  tempo?: [number, number];
+  /** The song whose samples this one plays, its own when left out */
+  samples?: string;
+  /** Makes the song anew, when it is made up and not taken from a recording: its patterns and its length */
+  generate?: () => void;
 }
 
-export const songs = [
+const recorded = [
   electrostatic,
   europa,
   trustmeiamdoctor,
@@ -253,6 +260,8 @@ export const songs = [
   insider,
   aluminium,
 ] as unknown as Song[];
+// The last one is not a track of the band: the machines of Electrostatic play notes made up on the spot
+export const songs = [...recorded, randomAcid(recorded[0])];
 
 /** Length of a sixteenth note in seconds */
 export const stepLength = (song: Song) => 60 / song.bpm / 4;
@@ -284,6 +293,32 @@ export const defaults = (song: Song): Settings =>
 export function patternName(track: Track, bar: number) {
   const digits = String(track.patterns.length).length;
   return `PTN ${String(track.order[bar] + 1).padStart(digits, '0')}/${track.patterns.length}`;
+}
+
+/**
+ * The map of a song: every stretch of bars where a machine repeats one pattern, with the number
+ * of the pattern
+ */
+export function stretchesOf(song: Song) {
+  const bars = Array.from({ length: song.bars }, (_, index) => index);
+  return song.tracks.flatMap(({ order }, row) =>
+    bars
+      .filter((bar) => order[bar] !== order[bar - 1])
+      .map((start) => {
+        const end = bars.find((bar) => bar > start && order[bar] !== order[start]) ?? song.bars;
+        const name = String(order[start] + 1);
+        // The number is shown where it fits: the bars are narrow on a phone
+        const room = ((end - start) / name.length) * (99 / song.bars);
+        return {
+          row,
+          start,
+          length: end - start,
+          name,
+          active: plays(song.tracks[row], start),
+          fits: room >= 3 ? 3 : room >= 2 ? 2 : room >= 1 ? 1 : 0,
+        };
+      })
+  );
 }
 
 /** Whether a machine plays anything in a bar */
@@ -402,7 +437,7 @@ export async function loadSamples(context: BaseAudioContext, song: Song): Promis
   );
   const buffers = await Promise.all(
     files.map(async ([id, file]) => {
-      const response = await fetch(`/${song.id}/${file}`);
+      const response = await fetch(`/${song.samples ?? song.id}/${file}`);
       if (!response.ok) throw new Error(`No sample for ${id}`);
       return context.decodeAudioData(await response.arrayBuffer());
     })
@@ -416,6 +451,8 @@ interface Machine {
   setSound?(sound: string, on: boolean): void;
   /** Plays one sixteenth note of the song at the given time of the context */
   schedule(step: number, time: number): void;
+  /** Follows a change of the tempo of the song */
+  retime?(): void;
   stop(time: number): void;
 }
 
@@ -601,7 +638,12 @@ function createStrip(
     set('drive', values.drive);
   }
 
-  return { input: filters[0], amplifier, envelope, values, sources, set, follow, tilt, boost };
+  /** The delay repeats in time with the song, also when its tempo changes */
+  function retime(to: number) {
+    delay.delayTime.setTargetAtTime(to * 3, context.currentTime, 0.05);
+  }
+
+  return { input: filters[0], amplifier, envelope, values, sources, set, follow, tilt, boost, retime };
 }
 
 /** A synthesizer that plays one note at a time: the bass machines and the leads */
@@ -639,7 +681,10 @@ function createMono(
   // The sub of the bass: a sine wave octaves below the note, as low as can still be heard.
   // Under the lowest notes it is at the note itself and makes it heavier.
   const under = new GainNode(context, { gain: values.sub * SUB });
-  const subs = track.voice === 'bass' ? [new OscillatorNode(context, { frequency: 41 })] : [];
+  const subs =
+    track.voice === 'bass' || panelOf(track).includes('sub')
+      ? [new OscillatorNode(context, { frequency: 41 })]
+      : [];
   const below = (frequency: number) => {
     let low = frequency;
     while (low > 62) low /= 2;
@@ -762,6 +807,10 @@ function createMono(
       shape.gain.setTargetAtTime(evened(wave), context.currentTime, 0.015);
     },
 
+    retime() {
+      strip.retime(stepLength(song));
+    },
+
     schedule(at, time) {
       const index = at % STEPS;
       if (index === 0) strip.follow(Math.floor(at / STEPS), time);
@@ -824,7 +873,7 @@ function createMono(
       if (!held)
         amplifier.gain.setTargetAtTime(
           0,
-          time + step * 0.55,
+          time + stepLength(song) * 0.55,
           pulse ? 0.012 + values.curve ** 2 * 1.2 : track.voice === 'lead' ? 0.05 : 0.012
         );
     },
@@ -1391,6 +1440,11 @@ export function createEngine(
     /** Plays one sixteenth note of the song at the given time of the context */
     schedule(step: number, time: number) {
       for (const machine of Object.values(machines)) machine.schedule(step, time);
+    },
+
+    /** Follows a change of the tempo of the song */
+    retime() {
+      for (const machine of Object.values(machines)) machine.retime?.();
     },
 
     /** Fades out and frees the machines */
