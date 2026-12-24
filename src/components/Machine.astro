@@ -96,7 +96,9 @@ const decks = songs.map((song) => {
           </ul>
         </div>
       </div>
-      <canvas class="scope" width="96" height="32" aria-hidden="true"></canvas>
+      <button class="display" type="button" data-display="scope" aria-label="Display: Scope">
+        <canvas width="69" height="24" aria-hidden="true"></canvas>
+      </button>
       <div class="readout">
         <span class="tempo">{first.bpm} BPM</span>
         <output aria-label="Bar">001/{String(first.bars).padStart(3, '0')}</output>
@@ -294,7 +296,8 @@ const decks = songs.map((song) => {
   if (root) {
     const playButton = root.querySelector<HTMLButtonElement>('.play')!;
     const position = root.querySelector('output')!;
-    const scope = root.querySelector('canvas')!;
+    const display = root.querySelector<HTMLButtonElement>('.display')!;
+    const screen = display.querySelector('canvas')!;
 
     /** A song and its part of the page: the map, the machines and where their knobs are */
     function mount(song: Song) {
@@ -408,8 +411,149 @@ const decks = songs.map((song) => {
       }
     }
 
-    const waveform = new Uint8Array(512);
-    const pen = scope.getContext('2d')!;
+    // The display beside the tempo: a click changes what it shows
+    const DISPLAYS = { scope: 'Scope', vu: 'VU meter', spectrum: 'Spectrum' } as const;
+    type Display = keyof typeof DISPLAYS;
+    const LAMPS = { green: '#00ff41', yellow: '#ffd500', red: '#ff2a2a' };
+    const pen = screen.getContext('2d')!;
+    const waveform = new Uint8Array(1024);
+    const spectrum = new Uint8Array(1024);
+    const side = new Float32Array(1024);
+    // Where the two bars of the level meter are, and the lamps that stay lit at their highest
+    const levels = [0, 0];
+    const peaks = [
+      { level: 0, age: 0 },
+      { level: 0, age: 0 },
+    ];
+    const tops: number[] = [];
+    let shows: Display = 'scope';
+
+    /** A wave in black on a red grid, as on paper */
+    function drawScope(playing: boolean) {
+      const { width, height } = screen;
+      const middle = Math.floor(height / 2);
+      pen.fillStyle = getComputedStyle(screen).color;
+      for (let x = Math.floor(width / 2) % 6; x < width; x += 6) pen.fillRect(x, 0, 1, height);
+      for (let y = middle % 6; y < height; y += 6) pen.fillRect(0, y, width, 1);
+
+      // The wave starts where it rises through the middle, so that it stands still
+      let from = 0;
+      if (playing) {
+        engine!.analyser.getByteTimeDomainData(waveform);
+        for (let at = 1; at < 512; at += 1) {
+          if (waveform[at - 1] < 128 && waveform[at] >= 128) {
+            from = at;
+            break;
+          }
+        }
+      }
+      const stride = Math.max(1, Math.floor(480 / width));
+      pen.fillStyle = '#000';
+      let last = middle;
+      for (let x = 0; x < width; x += 1) {
+        const value = playing ? (waveform[from + x * stride] - 128) / 128 : 0;
+        const y = Math.min(height - 1, Math.max(0, Math.round(middle - value * (height / 2 - 1))));
+        // Joined to the point before it
+        const top = x ? Math.min(y, last + Math.sign(y - last)) : y;
+        const bottom = x ? Math.max(y, last + Math.sign(y - last)) : y;
+        pen.fillRect(x, top, 1, bottom - top + 1);
+        last = y;
+      }
+    }
+
+    /** Two rows of lamps from green through yellow to red, for the left and the right side */
+    function drawVu(playing: boolean) {
+      const { width, height } = screen;
+      const lamps = Math.floor((width - 3) / 4);
+      const tall = Math.floor((height - 6) / 2);
+      engine?.meters.forEach((meter, row) => {
+        meter.getFloatTimeDomainData(side);
+        const loudest = side.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+        // The lamps cover the loudest 36 decibels
+        const level = Math.min(1, Math.max(0, 1 + (20 * Math.log10(loudest || 1e-6)) / 36));
+        levels[row] = Math.max(level, levels[row] - 0.025);
+        const peak = peaks[row];
+        peak.age += 1;
+        if (levels[row] >= peak.level) Object.assign(peak, { level: levels[row], age: 0 });
+        else if (peak.age > 45) peak.level = Math.max(0, peak.level - 0.02);
+      });
+      for (let row = 0; row < 2; row += 1) {
+        const lit = playing ? Math.round(levels[row] * lamps) : 0;
+        const held = playing ? Math.round(peaks[row].level * lamps) : 0;
+        for (let lamp = 0; lamp < lamps; lamp += 1) {
+          const part = lamp / lamps;
+          pen.fillStyle = part < 0.6 ? LAMPS.green : part < 0.85 ? LAMPS.yellow : LAMPS.red;
+          pen.globalAlpha = lamp < lit || (held && lamp === held - 1) ? 1 : 0.2;
+          pen.fillRect(2 + lamp * 4, 2 + row * (tall + 2), 3, tall);
+        }
+      }
+      pen.globalAlpha = 1;
+    }
+
+    /** Bars from the bass on the left to the treble on the right, each with a cap that falls slowly */
+    function drawSpectrum(playing: boolean) {
+      const { width, height } = screen;
+      const bars = Math.floor((width - 3) / 4);
+      const rows = Math.floor((height - 3) / 3);
+      if (playing) engine!.analyser.getByteFrequencyData(spectrum);
+      const bin = (context?.sampleRate ?? 48000) / 2048;
+      for (let bar = 0; bar < bars; bar += 1) {
+        // From 40 to 16000 hertz, as far apart as the ear hears them
+        const low = Math.floor((40 * 400 ** (bar / bars)) / bin);
+        const high = Math.max(low + 1, Math.floor((40 * 400 ** ((bar + 1) / bars)) / bin));
+        let most = 0;
+        for (let at = low; at < high; at += 1) most = Math.max(most, spectrum[at]);
+        // The treble is quieter than the bass, so it is lifted to be seen
+        const lit = playing ? Math.round(Math.min(1, (most / 255) ** 2 * (1 + bar / bars)) * rows) : 0;
+        tops[bar] = Math.max(lit, (tops[bar] ?? 0) - 0.08);
+        for (let row = 0; row < rows; row += 1) {
+          const cap = playing && row > 0 && row === Math.ceil(tops[bar]) - 1 && row >= lit;
+          pen.fillStyle = cap ? '#fff' : LAMPS.green;
+          pen.globalAlpha = row < lit || cap ? 1 : 0.15;
+          pen.fillRect(2 + bar * 4, height - 2 - (row + 1) * 3 + 1, 3, 2);
+        }
+      }
+      pen.globalAlpha = 1;
+    }
+
+    function draw() {
+      const playing = Boolean(engine);
+      pen.clearRect(0, 0, screen.width, screen.height);
+      if (shows === 'scope') drawScope(playing);
+      else if (shows === 'vu') drawVu(playing);
+      else drawSpectrum(playing);
+    }
+
+    function show(to: Display) {
+      shows = to;
+      display.dataset.display = to;
+      display.setAttribute('aria-label', `Display: ${DISPLAYS[to]}`);
+      draw();
+    }
+
+    display.addEventListener('click', () => {
+      const names = Object.keys(DISPLAYS) as Display[];
+      show(names[(names.indexOf(shows) + 1) % names.length]);
+      try {
+        localStorage.setItem('machine-display', shows);
+      } catch {
+        // Not remembered where the browser keeps nothing
+      }
+    });
+    try {
+      const kept = localStorage.getItem('machine-display');
+      if (kept && kept in DISPLAYS) show(kept as Display);
+    } catch {
+      // Starts as the scope
+    }
+
+    // A dot of the display is two pixels of the page, however large the box is
+    new ResizeObserver(() => {
+      if (!screen.clientWidth) return;
+      screen.width = Math.round(screen.clientWidth / 2);
+      screen.height = Math.round(screen.clientHeight / 2);
+      draw();
+    }).observe(screen);
 
     function frame() {
       if (!context || !engine) return;
@@ -421,13 +565,7 @@ const decks = songs.map((song) => {
       }
       drawStep(Math.max(startStep, step));
 
-      engine.analyser.getByteTimeDomainData(waveform);
-      pen.clearRect(0, 0, scope.width, scope.height);
-      pen.fillStyle = getComputedStyle(scope).color;
-      for (let x = 0; x < scope.width; x += 1) {
-        const y = Math.round((waveform[x * 5] / 255) * (scope.height - 1));
-        pen.fillRect(x, y, 1, 1);
-      }
+      draw();
       requestAnimationFrame(frame);
     }
 
@@ -462,7 +600,10 @@ const decks = songs.map((song) => {
       engine = undefined;
       delete root!.dataset.playing;
       playButton.setAttribute('aria-pressed', 'false');
-      pen.clearRect(0, 0, scope.width, scope.height);
+      levels.fill(0);
+      for (const peak of peaks) peak.level = 0;
+      tops.fill(0);
+      draw();
     }
 
     async function play() {
@@ -668,6 +809,9 @@ const decks = songs.map((song) => {
 <style>
   .machine {
     --accent: #e8323f;
+    /* The paper of the scope and the grid ruled on it */
+    --paper: #8f1420;
+    --ruled: #5c0c14;
     --dim: #6a6a66;
     --cell: 1.1rem;
 
@@ -705,6 +849,8 @@ const decks = songs.map((song) => {
     .machine {
       /* The colour of the page, as bright as a lamp */
       --accent: oklch(from var(--menu-color, #4d0a10) 0.64 0.23 h);
+      --paper: oklch(from var(--menu-color, #4d0a10) 0.44 0.17 h);
+      --ruled: oklch(from var(--menu-color, #4d0a10) 0.31 0.12 h);
     }
   }
 
@@ -866,12 +1012,32 @@ const decks = songs.map((song) => {
     min-width: 4.5rem;
   }
 
-  .scope {
+  /* The scope, the level meter or the spectrum, in a box like those of the tempo and the bar */
+  .display {
     display: none;
     width: 9rem;
-    height: 3rem;
-    color: var(--accent);
+    height: var(--tall);
+    padding: 0;
+    border: 3px solid var(--white);
+    background: var(--black);
+    cursor: pointer;
+  }
+
+  .display:hover {
+    border-color: var(--accent);
+  }
+
+  .display canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    /* The script draws the grid in this colour */
+    color: var(--ruled);
     image-rendering: pixelated;
+  }
+
+  [data-display='scope'] canvas {
+    background: var(--paper);
   }
 
   /* Tempo and bar */
@@ -1210,7 +1376,7 @@ const decks = songs.map((song) => {
   }
 
   .dial:has(:focus-visible),
-  :is(.play, .switch, .wave, .song, .chosen):focus-visible {
+  :is(.play, .switch, .wave, .song, .chosen, .display):focus-visible {
     outline: 3px solid var(--accent);
     outline-offset: 3px;
   }
@@ -1256,7 +1422,7 @@ const decks = songs.map((song) => {
   }
 
   @container (min-width: 44rem) {
-    .scope,
+    .display,
     .song .fits-1 {
       display: block;
     }

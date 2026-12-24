@@ -68,17 +68,22 @@ test.describe('Player', () => {
       ...['bd', 'sd', 'ch', 'sh', 'rs'].map((drum) => `/europa/${drum}.wav`),
       // The loop of the sampler
       '/europa/piano.flac',
-      // The two kits of the third track, and the loops of its samplers
+      // The three kits of the third track, and the loops of its samplers
       ...['bd', 'ch', 'oh', 'rs', 'mt'].flatMap((drum) => [
         `/trustmeiamdoctor/${drum}.wav`,
         `/trustmeiamdoctor/tr808/${drum}.wav`,
+        `/trustmeiamdoctor/tr606/${drum}.wav`,
       ]),
       '/trustmeiamdoctor/piano.flac',
       '/trustmeiamdoctor/vocal.flac',
       ...['bd', 'sd', 'ch', 'oh'].map((drum) => `/bringhere/${drum}.wav`),
       '/bringhere/guitar.flac',
-      // The two kits of the fifth track, and the loop of its sampler
-      ...['bd', 'sd', 'ch', 'oh', 'mt'].flatMap((drum) => [`/dials/${drum}.wav`, `/dials/tr909/${drum}.wav`]),
+      // The three kits of the fifth track, and the loop of its sampler
+      ...['bd', 'sd', 'ch', 'oh', 'mt'].flatMap((drum) => [
+        `/dials/${drum}.wav`,
+        `/dials/tr909/${drum}.wav`,
+        `/dials/tr606/${drum}.wav`,
+      ]),
       '/dials/modem.flac',
     ];
     for (const sample of samples) {
@@ -105,6 +110,43 @@ test.describe('Player', () => {
     await play.click();
     await expect(machine).not.toHaveAttribute('data-playing');
     await expect(play).toHaveAttribute('aria-pressed', 'false');
+    expect(errors).toEqual([]);
+  });
+
+  test('display changes between a scope, a level meter and a spectrum', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const machine = page.locator('.machine');
+    const display = machine.locator('.display');
+    // The display has room beside the tempo on a wide screen
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    /** How many dots of the display are not empty */
+    const drawn = () =>
+      display.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+        const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+        return data.filter((value, index) => index % 4 === 3 && value > 0).length;
+      });
+
+    // The scope is a wave in black on red paper with a grid, in a box of its own
+    await expect(display).toHaveAccessibleName('Display: Scope');
+    await expect(display).toHaveCSS('border-top-width', '3px');
+    await expect(display.locator('canvas')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    expect(await drawn()).toBeGreaterThan(0);
+
+    await machine.getByRole('button', { name: 'Play Electrostatic' }).click();
+    await expect(machine).toHaveAttribute('data-playing', '');
+    for (const name of ['VU meter', 'Spectrum', 'Scope']) {
+      await display.click();
+      await expect(display).toHaveAccessibleName(`Display: ${name}`);
+      await page.waitForTimeout(300);
+      expect(await drawn()).toBeGreaterThan(0);
+    }
+
+    // The choice is kept for the next visit
+    await display.click();
+    await page.reload();
+    await expect(display).toHaveAccessibleName('Display: VU meter');
+    await expect(display.locator('canvas')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     expect(errors).toEqual([]);
   });
 
@@ -222,9 +264,9 @@ test.describe('Player', () => {
       /Sampler\s+Vocal/,
     ]);
 
-    // The drum machine is a TR-909 that can be changed for a TR-808
+    // The drum machine is a TR-909 that can be changed for a TR-808 or a TR-606
     const kits = deck.locator('[data-track="drums"]').getByRole('group', { name: 'Kit' });
-    await expect(kits.getByRole('button')).toHaveText(['TR-909', 'TR-808']);
+    await expect(kits.getByRole('button')).toHaveText(['TR-909', 'TR-808', 'TR-606']);
     await expect(kits.getByRole('button', { name: 'TR-909' })).toHaveAttribute('aria-pressed', 'true');
     await expect(
       deck.locator('[data-synth="organ"]').getByRole('group', { name: 'Sound' }).getByRole('button')
@@ -236,8 +278,8 @@ test.describe('Player', () => {
     await expect(
       deck.locator('[data-synth="bass"]').getByRole('group', { name: 'Sound' }).getByRole('button')
     ).toHaveText(['FM', 'Saw', 'Square', 'Reso']);
-    // The speech has the filter of a DJ mixer
-    for (const knob of ['Cutoff', 'Reso', 'Comp', 'Delay']) {
+    // The speech has the filter of a DJ mixer and a bitcrusher
+    for (const knob of ['Cutoff', 'Reso', 'Comp', 'Bit', 'Delay']) {
       await expect(deck.locator('[data-synth="vocal"]').getByRole('slider', { name: knob })).toHaveCount(1);
     }
 
@@ -245,6 +287,12 @@ test.describe('Player', () => {
     await expect(deck.locator('.now').first()).toBeVisible();
     await kits.getByRole('button', { name: 'TR-808' }).click();
     await expect(kits.getByRole('button', { name: 'TR-808' })).toHaveAttribute('aria-pressed', 'true');
+    // The bitcrusher of the sampler turns while it plays
+    const bit = deck.locator('[data-synth="vocal"]').getByRole('slider', { name: 'Bit' });
+    await expect(bit).toHaveValue('0');
+    await bit.focus();
+    await page.keyboard.press('End');
+    await expect(bit).toHaveValue('100');
     await page.waitForTimeout(600);
     expect(errors).toEqual([]);
   });
@@ -307,7 +355,7 @@ test.describe('Player', () => {
     ]);
     // The kit of the recording comes first and is the one that is on
     const kits = deck.getByRole('group', { name: 'Kit' }).getByRole('button');
-    await expect(kits).toHaveText(['TR-808', 'TR-909']);
+    await expect(kits).toHaveText(['TR-808', 'TR-909', 'TR-606']);
     await expect(kits.first()).toHaveAttribute('aria-pressed', 'true');
     await expect(
       deck.locator('[data-synth="synth"]').getByRole('group', { name: 'Sound' }).getByRole('button')
@@ -376,7 +424,7 @@ test.describe('Player', () => {
     for (const knob of ['Cutoff', 'Reso', 'Env', 'Sub', 'Delay']) {
       await expect(deck.locator('[data-synth="bass"]').getByRole('slider', { name: knob })).toHaveCount(1);
     }
-    for (const knob of ['Bright', 'Enh', 'Comp', 'Delay']) {
+    for (const knob of ['Bright', 'Enh', 'Comp', 'Bit', 'Delay']) {
       await expect(deck.locator('[data-synth="piano"]').getByRole('slider', { name: knob })).toHaveCount(1);
     }
 
