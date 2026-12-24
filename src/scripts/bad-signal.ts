@@ -41,38 +41,50 @@ float random(vec2 seed) {
   return fract((p.x + p.y) * p.z);
 }
 
-// The point of the image that is shown at a point of it, when the band moves. The places are
-// in pixels of the front page image, which is 2560 x 922.
-vec2 alive(vec2 at) {
+// The point of the image that is shown at a point of it, when the band moves, and how much
+// light is left of it. The places are in pixels of the front page image, which is 2560 x 922.
+vec3 alive(vec2 at) {
   vec2 p = at * vec2(2560.0, 922.0);
+  float light = 1.0;
 
-  // The jaw drops below the teeth
+  // The jaw drops. Between the corners of the mouth the lower teeth go down as they are and
+  // leave a dark gap below the upper ones. Beside the mouth the skin stretches instead.
   float jaw = 1.0 - smoothstep(0.5, 1.0, length((p - vec2(468.0, 400.0)) / vec2(120.0, 95.0)));
-  p.y -= moves.x * 11.0 * jaw * smoothstep(345.0, 375.0, p.y);
+  float teeth = smoothstep(420.0, 440.0, p.x) * (1.0 - smoothstep(492.0, 512.0, p.x));
+  // Where the upper and the lower teeth meet
+  float bite = 358.0 + (p.x - 450.0) * 0.1;
+  float from = p.y - moves.x * 7.0 * jaw * mix(smoothstep(345.0, 375.0, p.y), 1.0, teeth);
+  if (p.y > bite) {
+    light -= 0.88 * teeth * clamp(bite - from + 0.5, 0.0, 1.0);
+    p.y = mix(from, max(from, bite), teeth);
+  } else {
+    p.y = mix(from, p.y, teeth);
+  }
 
   // The fist and the microphone sway, up to the edge of the picture of the one in the middle
   if (p.x <= 1634.0) {
     float hand = 1.0 - smoothstep(60.0, 210.0, length(p - vec2(1490.0, 440.0)));
-    p -= moves.y * hand * vec2(sin(time * 2.3) * 4.0, cos(time * 3.1) * 7.0);
+    p -= moves.y * hand * vec2(sin(time * 2.3) * 7.0, cos(time * 3.1) * 16.0);
     p.x = min(p.x, 1634.0);
   }
 
   // The corners of the mouth rise and move apart
   vec2 mouth = p - vec2(2080.0, 405.0);
-  vec2 corner = vec2((abs(mouth.x) - 58.0) / 30.0, mouth.y / 35.0);
-  p -= moves.z * exp(-dot(corner, corner)) * vec2(sign(mouth.x) * 5.0, -9.0);
+  vec2 corner = vec2((abs(mouth.x) - 58.0) / 34.0, mouth.y / 38.0);
+  p -= moves.z * exp(-dot(corner, corner)) * vec2(sign(mouth.x) * 8.0, -16.0);
 
   // A wave goes through the fingers on the keys, most at their tips
   float fingers = smoothstep(1760.0, 1780.0, p.x) * (1.0 - smoothstep(1870.0, 1890.0, p.x));
-  fingers *= smoothstep(650.0, 740.0, p.y) * (1.0 - smoothstep(750.0, 775.0, p.y));
-  p.y -= moves.w * fingers * 5.0 * sin(time * 11.0 + p.x * 0.09);
+  fingers *= smoothstep(650.0, 740.0, p.y) * (1.0 - smoothstep(750.0, 780.0, p.y));
+  p.y -= moves.w * fingers * 10.0 * sin(time * 11.0 + p.x * 0.09);
 
-  return p / vec2(2560.0, 922.0);
+  return vec3(p / vec2(2560.0, 922.0), light);
 }
 
 float brightness(vec2 at) {
   // Same crop as object-fit: cover, around the face that is shown
-  vec3 color = texture2D(image, alive((at - 0.5) * crop + vec2(focus, 0.5))).rgb;
+  vec3 moved = alive((at - 0.5) * crop + vec2(focus, 0.5));
+  vec3 color = texture2D(image, moved.xy).rgb * moved.z;
   return (dot(color, vec3(0.3, 0.6, 0.1)) - 0.5) * 1.3 + 0.5;
 }
 
