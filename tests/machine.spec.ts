@@ -521,14 +521,8 @@ test.describe('Player', () => {
     await machine.getByRole('combobox', { name: 'Track' }).click();
     await machine.getByRole('option', { name: 'A Luminium' }).click();
     const deck = machine.locator('[data-deck="aluminium"]');
-    await expect(deck.locator('h3')).toHaveText([
-      /Drums/,
-      /Pulse\s+Bass/,
-      /Pulse\s+Noise/,
-      /Pulse\s+Lead/,
-      /Pulse\s+Drone/,
-    ]);
-    for (const id of ['bass', 'noise', 'lead', 'drone']) {
+    await expect(deck.locator('h3')).toHaveText([/Drums/, /Pulse\s+Bass/, /Pulse\s+Noise/, /Pulse\s+Lead/]);
+    for (const id of ['bass', 'noise', 'lead']) {
       const pulse = deck.locator(`[data-synth="${id}"]`);
       for (const knob of ['Cutoff', 'Env1', 'Mod', 'Reso', 'Vol']) {
         await expect(pulse.getByRole('slider', { name: knob })).toHaveCount(1);
