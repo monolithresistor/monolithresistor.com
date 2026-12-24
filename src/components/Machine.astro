@@ -1383,7 +1383,7 @@ const decks = songs.map((song) => {
     column-gap: 0.1rem;
     /* Down to the edges of the panel, and at its bottom when the panel beside it is taller */
     margin: auto -0.5rem -0.5rem;
-    padding: 0.5rem 0.3rem 0.4rem;
+    padding: 0.2rem 0.3rem 0.3rem;
     /* The room between the knobs of the sound and the mixer */
     border-top: 0.7rem solid var(--black);
     color: var(--black);
@@ -1392,15 +1392,18 @@ const decks = songs.map((song) => {
     text-transform: uppercase;
   }
 
-  /* The name of the mixer, on a row of its own above the knobs */
+  /* The name of the mixer is small in its bottom left corner, below the level meter and beside the names of the knobs */
   .mix .label {
-    grid-column: 1 / -1;
-    margin-bottom: 0.4rem;
+    grid-row: 2;
+    grid-column: 1;
+    align-self: end;
     color: inherit;
+    font-size: 0.8rem;
     text-align: left;
   }
 
   .mix .knob {
+    grid-row: 1 / span 2;
     gap: 0.2rem;
     font-size: 0.8rem;
   }
@@ -1421,9 +1424,11 @@ const decks = songs.map((song) => {
     --gaps: repeating-linear-gradient(to top, #000 0 3px, transparent 3px 4px);
 
     position: relative;
+    grid-row: 1;
+    grid-column: 1;
     width: 6px;
     height: 40px;
-    margin: 4px 0.3rem 0 0.2rem;
+    margin: 6px 0.3rem 0 0.2rem;
     /* The lamps that are not lit are dark */
     background: var(--black);
     box-shadow: 0 0 0 2px var(--black);
