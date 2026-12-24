@@ -777,7 +777,12 @@ function createStrip(
   }
 
   const end = (time: number) => endCrusher(crusher, time);
-  const free = () => crusher?.disconnect();
+  function free() {
+    crusher?.disconnect();
+    // The echo goes round in a loop, which Firefox would keep running
+    delay.disconnect();
+    feedback.disconnect();
+  }
 
   return {
     input: filters[0],
@@ -1369,6 +1374,7 @@ function createPoly(
 
     free() {
       crusher?.disconnect();
+      strip.free();
     },
   };
 }
