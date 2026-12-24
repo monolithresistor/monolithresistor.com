@@ -34,6 +34,11 @@ const pages = defineCollection({
         .strictObject({
           image: image(),
           alt: z.string(),
+          /**
+           * Where the faces are in the image, from 0 at its left edge to 1 at its right edge. A
+           * narrow screen, where only a part of the image fits, shows them one after another.
+           */
+          faces: z.array(z.number().min(0).max(1)).default([]),
           /** Adds the drum machines and synthesizers that play our tracks */
           player: z.boolean().default(false),
         })
