@@ -468,6 +468,43 @@ test.describe('Player', () => {
     expect(errors).toEqual([]);
   });
 
+  test('C-64 of Insider holds its chords until its Arp knob is turned', async ({ page }) => {
+    await page.goto('/');
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const machine = page.locator('.machine');
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Insider' }).click();
+    const deck = machine.locator('[data-deck="insider"]');
+    await expect(deck.locator('h3')).toHaveText([
+      /Drums/,
+      /Synth\s+Bass/,
+      /TB-303\s+Lead/,
+      /Synth\s+Pad/,
+      /C-64\s+Chords/,
+      /JP-8000\s+Lead/,
+    ]);
+    const chip = deck.locator('[data-synth="c64"]');
+    for (const knob of ['Cutoff', 'Reso', 'PW', 'Arp', 'Delay']) {
+      await expect(chip.getByRole('slider', { name: knob })).toHaveCount(1);
+    }
+    const arp = chip.getByRole('slider', { name: 'Arp' });
+    await expect(arp).toHaveValue('0');
+    // The TB-303 of this track has a bitcrusher where the others have their drive
+    const acid = deck.locator('[data-synth="lead"]');
+    await expect(acid.getByRole('slider', { name: 'Bit' })).toHaveCount(1);
+    await expect(acid.getByRole('slider', { name: 'Drive' })).toHaveCount(0);
+
+    // Bar 17 has the chords
+    await deck.getByRole('slider', { name: 'Position in the song' }).focus();
+    for (let jump = 0; jump < 2; jump += 1) await page.keyboard.press('PageUp');
+    await machine.getByRole('button', { name: 'Play Insider' }).click();
+    await expect(deck.locator('.now').first()).toBeVisible();
+    await arp.fill('40');
+    await page.waitForTimeout(800);
+    expect(errors).toEqual([]);
+  });
+
   test('menu changes the track and its machines', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
