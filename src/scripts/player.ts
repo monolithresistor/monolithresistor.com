@@ -468,6 +468,26 @@ const crushers = new WeakSet<BaseAudioContext>();
 const endCrusher = (crusher: AudioWorkletNode | undefined, time: number) =>
   crusher?.parameters.get('ended')?.setValueAtTime(1, time);
 
+/**
+ * The analysers that no engine uses at the moment. WebKit never frees one, and the more there are,
+ * the slower its audio thread gets, so each start takes those of an earlier one again.
+ */
+const analysers = new WeakMap<BaseAudioContext, AnalyserNode[]>();
+
+function takeAnalyser(context: BaseAudioContext, fftSize: number) {
+  const analyser = analysers.get(context)?.pop() ?? new AnalyserNode(context);
+  analyser.fftSize = fftSize;
+  return analyser;
+}
+
+/** Leaves an analyser to the next start. What played into it has to be disconnected before this. */
+function leaveAnalyser(analyser: AnalyserNode) {
+  analyser.disconnect();
+  const idle = analysers.get(analyser.context);
+  if (idle) idle.push(analyser);
+  else analysers.set(analyser.context, [analyser]);
+}
+
 /** Without the bitcrusher the samplers play clean, so a browser that refuses it still plays */
 async function loadCrusher(context: BaseAudioContext) {
   if (crushers.has(context) || !context.audioWorklet) return;
@@ -1464,7 +1484,7 @@ function createChannel(context: BaseAudioContext, output: AudioNode) {
   const high = new BiquadFilterNode(context, { type: 'highshelf', frequency: 4500 });
   const volume = new GainNode(context);
   // The level meter of the channel listens after the volume
-  const meter = new AnalyserNode(context, { fftSize: 1024 });
+  const meter = takeAnalyser(context, 1024);
   // The pan turns one side down and leaves the other as it is
   const sides = new ChannelSplitterNode(context, { numberOfOutputs: 2 });
   const joined = new ChannelMergerNode(context, { numberOfInputs: 2 });
@@ -1492,6 +1512,7 @@ function createChannel(context: BaseAudioContext, output: AudioNode) {
   function free() {
     volume.disconnect();
     joined.disconnect();
+    leaveAnalyser(meter);
   }
 
   return { input, meter, targets, free };
@@ -1525,14 +1546,14 @@ export function createEngine(
     release: 0.12,
   });
   const master = new GainNode(context, { gain: 0.85 });
-  const analyser = new AnalyserNode(context, { fftSize: 2048 });
+  const analyser = takeAnalyser(context, 2048);
   limiter.connect(master).connect(analyser).connect(context.destination);
   // The level meter listens to the left and the right side. Sound that has one channel is on both.
   const stereo = new GainNode(context, { channelCount: 2, channelCountMode: 'explicit' });
   const sides = new ChannelSplitterNode(context, { numberOfOutputs: 2 });
   master.connect(stereo).connect(sides);
   const meters = [0, 1].map((side) => {
-    const meter = new AnalyserNode(context, { fftSize: 1024 });
+    const meter = takeAnalyser(context, 1024);
     sides.connect(meter, side);
     return meter;
   });
@@ -1669,6 +1690,7 @@ export function createEngine(
         for (const { free } of Object.values(channels)) free();
         sides.disconnect();
         master.disconnect();
+        for (const node of [analyser, ...meters]) leaveAnalyser(node);
       });
       last.start();
       last.stop(end + 0.05);
