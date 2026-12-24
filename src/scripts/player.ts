@@ -290,9 +290,6 @@ export const MIX_KNOBS = {
   pan: 'Pan',
 } as const satisfies Record<keyof Mix, string>;
 
-/** The kick of a drum machine as it is in the recording: its tone in the middle and its whole length */
-export const KICK = { tone: 0.5, length: 1 };
-
 export interface TrackSettings {
   on: boolean;
   mix: Mix;
@@ -302,8 +299,6 @@ export interface TrackSettings {
   sounds: Record<string, boolean>;
   /** Where the volume knob of each drum sound is: a drum machine has one for each, and no other mixer */
   levels: Record<string, number>;
-  /** Where the tone and the length knob of the kick of a drum machine are */
-  kick: { tone: number; length: number };
 }
 
 export type Settings = Record<string, TrackSettings>;
@@ -320,7 +315,6 @@ export const defaults = (song: Song): Settings =>
         sounds: track.kind === 'drums' ? Object.fromEntries(track.sounds.map(({ id }) => [id, true])) : {},
         levels:
           track.kind === 'drums' ? Object.fromEntries(track.sounds.map(({ id }) => [id, MIX.level])) : {},
-        kick: { ...KICK },
       },
     ])
   );
@@ -487,8 +481,6 @@ interface Machine {
   setSound?(sound: string, on: boolean): void;
   /** Turns the volume knob of a drum sound */
   setLevel?(sound: string, level: number): void;
-  /** Turns the tone or the length knob of the kick of a drum machine */
-  setKick?(key: keyof typeof KICK, value: number): void;
   /** Plays one sixteenth note of the song at the given time of the context */
   schedule(step: number, time: number): void;
   /** Follows a change of the tempo of the song */
@@ -1332,18 +1324,10 @@ function createDrums(
       return [id, level];
     })
   );
-  // The first sound is the kick, which has a tone and a length as well. The tone makes its top
-  // brighter or darker, and the length cuts it short.
-  const kick = track.sounds[0].id;
-  const toned = (amount: number) => (amount - 0.5) * 36;
-  const { tone, length } = { ...KICK, ...settings.kick };
-  const shelf = new BiquadFilterNode(context, { type: 'highshelf', frequency: 1200, gain: toned(tone) });
-  shelf.connect(levels[kick]);
-  let long = length;
   const gains = Object.fromEntries(
     track.sounds.map(({ id }) => {
       const gain = new GainNode(context, { gain: settings.sounds[id] ? 1 : 0 });
-      gain.connect(id === kick ? shelf : levels[id]);
+      gain.connect(levels[id]);
       return [id, gain];
     })
   );
@@ -1365,11 +1349,6 @@ function createDrums(
       levels[sound].gain.setTargetAtTime(faded(level), context.currentTime, 0.015);
     },
 
-    setKick(key, value) {
-      if (key === 'tone') shelf.gain.setTargetAtTime(toned(value), context.currentTime, 0.015);
-      else long = value;
-    },
-
     schedule(at, time) {
       const pattern = track.patterns[track.order[Math.floor(at / STEPS)]];
       for (const { id } of track.sounds) {
@@ -1378,11 +1357,6 @@ function createDrums(
         const buffer = (kit && kit !== track.kits?.[0] && samples[`${kit}/${id}`]) || samples[id];
         const source = new AudioBufferSourceNode(context, { buffer });
         const gain = new GainNode(context, { gain: velocity / 8 });
-        // A kick whose length knob is turned down fades after its strike, the sooner the further down
-        if (id === kick && long < 0.995) {
-          gain.gain.setValueAtTime(velocity / 8, time);
-          gain.gain.setTargetAtTime(0, time + 0.01 + long * 0.05, 0.012 + long ** 2 * 0.35);
-        }
         source.connect(gain).connect(gains[id]);
         source.start(time);
       }
