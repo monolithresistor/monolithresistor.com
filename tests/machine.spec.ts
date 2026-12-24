@@ -447,7 +447,7 @@ test.describe('Player', () => {
       deck.locator('[data-synth="bass"]').getByRole('group', { name: 'Sound' }).getByRole('button')
     ).toHaveText(['FM', 'Saw', 'Square', 'Reso']);
     // The speech has the filter of a DJ mixer and a bitcrusher
-    for (const knob of ['Cutoff', 'Reso', 'Comp', 'Bit', 'Delay']) {
+    for (const knob of ['Cutoff', 'Reso', 'Drive', 'Bit', 'Delay']) {
       await expect(
         deck.locator('[data-synth="vocal"]').getByRole('slider', { name: knob, exact: true })
       ).toHaveCount(1);
@@ -496,10 +496,14 @@ test.describe('Player', () => {
       await expect(arp.getByRole('slider', { name: knob, exact: true })).toHaveCount(1);
     }
     await expect(arp.getByRole('slider', { name: 'Duck' })).toHaveCount(0);
-    // The guitar has the filter of a DJ mixer, an envelope, a compressor and an enhancer
+    // The guitar has the filter of a DJ mixer, an envelope, an enhancer and a delay
     const guitar = deck.locator('[data-synth="guitar"]');
+    // Its one sound is on, as the sound of every sampler is
+    const riff = guitar.getByRole('group', { name: 'Sound' }).getByRole('button');
+    await expect(riff).toHaveText(['Riff']);
+    await expect(riff).toHaveAttribute('aria-pressed', 'true');
     await expect(guitar.locator('.knobs').getByRole('slider')).toHaveCount(5);
-    for (const knob of ['Cutoff', 'Atk', 'Rel', 'Comp', 'Enh']) {
+    for (const knob of ['Cutoff', 'Atk', 'Rel', 'Enh', 'Delay']) {
       await expect(guitar.getByRole('slider', { name: knob, exact: true })).toHaveCount(1);
     }
 
@@ -822,11 +826,13 @@ test.describe('Player', () => {
         deck.locator('[data-synth="bass"]').getByRole('slider', { name: knob, exact: true })
       ).toHaveCount(1);
     }
-    for (const knob of ['Bright', 'Enh', 'Comp', 'Bit', 'Delay']) {
+    for (const knob of ['Bright', 'Enh', 'Chorus', 'Bit', 'Delay']) {
       await expect(
         deck.locator('[data-synth="piano"]').getByRole('slider', { name: knob, exact: true })
       ).toHaveCount(1);
     }
+    // The compressor is a knob of the mixer only, in every track
+    await expect(page.locator('.machine').getByRole('slider', { name: 'Comp', exact: true })).toHaveCount(0);
 
     // The strings play a chord in the second bar: one line for each note
     await deck.getByRole('slider', { name: 'Position in the song' }).focus();
