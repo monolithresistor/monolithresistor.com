@@ -70,12 +70,17 @@ const photos = await Promise.all(
       }
       event.preventDefault();
       show(index);
+      // A page that fits the window has no scrollbar, and would move if room was kept for one
+      const page = document.documentElement;
+      page.classList.toggle('scrollbar', window.innerWidth > page.clientWidth);
       dialog.showModal();
     })
   );
 
-  // The photo turns into EGA graphics under the mouse and when selected with the keyboard
+  // The photo turns into EGA graphics under the mouse, when selected with the keyboard and when touched
   const ega = document.createElement('canvas');
+  // A touched photo stays so until another one is touched, as the finger covers it and is soon gone
+  let touched: HTMLAnchorElement | undefined;
   const showEga = (link: HTMLAnchorElement) => {
     const photo = link.querySelector('img')!;
     if (photo.complete && photo.naturalWidth) {
@@ -86,17 +91,29 @@ const photos = await Promise.all(
   for (const link of links) {
     link.addEventListener('pointerenter', ({ pointerType }) => {
       if (pointerType === 'mouse') {
+        touched = undefined;
+        showEga(link);
+      }
+    });
+    // Also when the touch starts a scroll
+    link.addEventListener('pointerdown', ({ pointerType }) => {
+      if (pointerType === 'touch') {
+        touched = link;
         showEga(link);
       }
     });
     link.addEventListener('focus', () => {
       if (link.matches(':focus-visible')) {
+        // The focus also returns to a touched photo when the larger view closes
+        if (touched !== link) {
+          touched = undefined;
+        }
         showEga(link);
       }
     });
     for (const type of ['pointerleave', 'blur']) {
       link.addEventListener(type, () => {
-        if (ega.parentElement === link) {
+        if (ega.parentElement === link && touched !== link) {
           ega.remove();
         }
       });
@@ -170,6 +187,16 @@ const photos = await Promise.all(
       --gap: 6px;
       --columns: 4;
     }
+  }
+
+  /* The page does not scroll behind an open photo */
+  :global(html:has(dialog[open])) {
+    overflow: hidden;
+  }
+
+  /* Without the room of the scrollbar the page would move sideways */
+  :global(html.scrollbar:has(dialog[open])) {
+    scrollbar-gutter: stable;
   }
 
   dialog {
