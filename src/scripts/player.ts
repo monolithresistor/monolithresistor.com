@@ -41,7 +41,7 @@ export const SOUNDS = {
     group: 'Sound',
     options: { supersaw: 'Supersaw', pulse: 'Pulse', octave: 'Octave' },
   },
-  drums: { label: 'Kit', group: 'Kit', options: { tr909: 'TR-909', tr808: 'TR-808' } },
+  drums: { label: 'Kit', group: 'Kit', options: { tr909: 'TR-909', tr808: 'TR-808', tr606: 'TR-606' } },
 } as const;
 type Options<Voice extends keyof typeof SOUNDS> = keyof (typeof SOUNDS)[Voice]['options'];
 export type Wave =
@@ -70,6 +70,7 @@ export const KNOB_NAMES = {
   enhance: 'Enh',
   comp: 'Comp',
   sub: 'Sub',
+  bit: 'Bit',
 } as const;
 export type Knob = keyof typeof KNOB_NAMES;
 
@@ -78,10 +79,10 @@ export const VOICES = {
   tb303: ['cutoff', 'resonance', 'env', 'drive', 'delay'],
   bass: ['cutoff', 'resonance', 'env', 'sub', 'delay'],
   lead: ['cutoff', 'resonance', 'env', 'decay', 'delay'],
-  sampler: ['bright', 'enhance', 'comp', 'delay'],
+  sampler: ['bright', 'enhance', 'comp', 'bit', 'delay'],
   organ: ['bright', 'enhance', 'attack', 'release', 'delay'],
   // A sampler for speech or noise: its filter is the one of a DJ mixer
-  vox: ['cutoff', 'resonance', 'comp', 'delay'],
+  vox: ['cutoff', 'resonance', 'comp', 'bit', 'delay'],
   strings: ['bright', 'enhance', 'attack', 'release', 'duck'],
   // A synthesizer that plays the notes of a chord one after another
   arp: ['cutoff', 'resonance', 'attack', 'release', 'delay'],
@@ -105,6 +106,7 @@ const FIXED: Record<Knob, number> = {
   bright: 0.5,
   enhance: 0,
   comp: 0,
+  bit: 0,
 };
 
 interface Base {
@@ -268,7 +270,59 @@ export function range(track: MonoTrack | PolyTrack) {
 
 export type Samples = Record<string, AudioBuffer>;
 
+/**
+ * The bitcrusher of the samplers, which runs on the audio thread: it keeps fewer levels of
+ * loudness and holds each sample for longer, like an early sampler with little memory.
+ */
+const CRUSHER = `
+registerProcessor('crusher', class extends AudioWorkletProcessor {
+  static get parameterDescriptors() {
+    return [{ name: 'amount', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' }];
+  }
+  constructor() {
+    super();
+    this.phase = 1;
+    this.held = [0, 0];
+  }
+  process([input], [output], { amount: [amount] }) {
+    if (amount < 0.005) {
+      input.forEach((channel, index) => output[index].set(channel));
+      return true;
+    }
+    // From sixteen bits to less than five, and from every sample to every thirtieth
+    const levels = 2 ** (15 - amount * 10.4);
+    const rate = 1 / (1 + amount * amount * 30);
+    for (let frame = 0; frame < output[0].length; frame += 1) {
+      this.phase += rate;
+      const take = this.phase >= 1;
+      if (take) this.phase -= 1;
+      for (let index = 0; index < input.length; index += 1) {
+        if (take) this.held[index] = Math.round(input[index][frame] * levels) / levels;
+        output[index][frame] = this.held[index];
+      }
+    }
+    return true;
+  }
+});
+`;
+const crushers = new WeakSet<BaseAudioContext>();
+
+/** Without the bitcrusher the samplers play clean, so a browser that refuses it still plays */
+async function loadCrusher(context: BaseAudioContext) {
+  if (crushers.has(context) || !context.audioWorklet) return;
+  const url = URL.createObjectURL(new Blob([CRUSHER], { type: 'text/javascript' }));
+  try {
+    await context.audioWorklet.addModule(url);
+    crushers.add(context);
+  } catch {
+    // Plays clean
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export async function loadSamples(context: BaseAudioContext, song: Song): Promise<Samples> {
+  await loadCrusher(context);
   // The hits of the drum machines, and the loops of the samplers
   const files = song.tracks.flatMap((track) =>
     track.kind === 'drums'
@@ -722,7 +776,14 @@ function createPoly(
   /** Plays one bar of the loop. Bars that follow each other are joined just before the bar line. */
   // The loop of the sampler goes through a compressor
   const loops = new DynamicsCompressorNode(context, { knee: 8, ratio: 5, attack: 0.005, release: 0.15 });
-  loops.connect(mix);
+  // After it comes the bitcrusher, in the machines that have its knob
+  const crusher =
+    (VOICES[track.voice] as readonly Knob[]).includes('bit') && crushers.has(context)
+      ? new AudioWorkletNode(context, 'crusher')
+      : undefined;
+  if (crusher) loops.connect(crusher).connect(mix);
+  else loops.connect(mix);
+  const crush = crusher?.parameters.get('amount');
   const tone = (key: Knob | 'on', amount: number): [AudioParam, number][] =>
     key === 'bright' && !synthesized
       ? [[shelf.gain, (amount - 0.5) * 30]]
@@ -733,8 +794,10 @@ function createPoly(
           ]
         : key === 'comp'
           ? [[loops.threshold, -12 - amount * 36]]
-          : [];
-  for (const key of ['bright', 'enhance', 'comp'] as const) {
+          : key === 'bit' && crush
+            ? [[crush, amount]]
+            : [];
+  for (const key of ['bright', 'enhance', 'comp', 'bit'] as const) {
     for (const [parameter, target] of tone(key, values[key])) parameter.value = target;
   }
   if (synthesized && !arp) strip.set('cutoff', values.bright);
@@ -945,8 +1008,17 @@ export function createEngine(
     release: 0.12,
   });
   const master = new GainNode(context, { gain: 0.85 });
-  const analyser = new AnalyserNode(context, { fftSize: 1024 });
+  const analyser = new AnalyserNode(context, { fftSize: 2048 });
   limiter.connect(master).connect(analyser).connect(context.destination);
+  // The level meter listens to the left and the right side. Sound that has one channel is on both.
+  const stereo = new GainNode(context, { channelCount: 2, channelCountMode: 'explicit' });
+  const sides = new ChannelSplitterNode(context, { numberOfOutputs: 2 });
+  master.connect(stereo).connect(sides);
+  const meters = [0, 1].map((side) => {
+    const meter = new AnalyserNode(context, { fftSize: 1024 });
+    sides.connect(meter, side);
+    return meter;
+  });
 
   // Tape: louder into a gentle curve that rounds the peaks, a little more bottom and a little less top
   const tapeIn = new GainNode(context, { gain: TAPE.push });
@@ -998,6 +1070,7 @@ export function createEngine(
 
   return {
     analyser,
+    meters,
     machines,
 
     /** Switches a stage of the master bus on or off */
