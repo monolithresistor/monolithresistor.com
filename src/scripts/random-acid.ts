@@ -321,10 +321,10 @@ export function randomAcid(base: Song): Song {
     generate: () => write(song, seeded(Math.floor(Math.random() * 2 ** 32))),
   };
   // Its bass has a sub and a bitcrusher where the bass of Electrostatic has its drive and its
-  // delay. Those two stay where they are in Electrostatic.
+  // delay. It plays clean: both of those are at zero.
   const bass = song.tracks[1] as MonoTrack;
   bass.panel = ['cutoff', 'resonance', 'env', 'sub', 'bit'];
-  bass.knobs = { ...bass.knobs, sub: 0.35, bit: 0 };
+  bass.knobs = { ...bass.knobs, sub: 0.35, bit: 0, drive: 0, delay: 0 };
   // The page is built with the same song each time. A visitor gets one of their own.
   write(song, seeded(303));
   return song;
