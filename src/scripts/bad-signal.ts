@@ -1,6 +1,9 @@
 // Shows an image as if received with a bad antenna: snow, wobbling lines, interference and,
 // every now and then, a short loss of signal. Parts of it turn into ASCII graphics, and so does
 // the area around the mouse. Without WebGL the image itself stays visible.
+//
+// A wide image of several faces does not fit a narrow screen. There the picture changes from
+// one face to the next every few seconds, as if the channel changed, with a loss of signal.
 
 // From dark to bright
 const ramp = ' .:-=+*#%@';
@@ -22,6 +25,8 @@ uniform sampler2D glyphs;
 uniform vec2 pointer;
 uniform vec2 size;
 uniform vec2 crop;
+uniform float focus;
+uniform float cut;
 uniform float time;
 
 float random(vec2 seed) {
@@ -31,8 +36,8 @@ float random(vec2 seed) {
 }
 
 float brightness(vec2 at) {
-  // Same crop as object-fit: cover
-  vec3 color = texture2D(image, (at - 0.5) * crop + 0.5).rgb;
+  // Same crop as object-fit: cover, around the face that is shown
+  vec3 color = texture2D(image, (at - 0.5) * crop + vec2(focus, 0.5)).rgb;
   return (dot(color, vec3(0.3, 0.6, 0.1)) - 0.5) * 1.3 + 0.5;
 }
 
@@ -42,7 +47,7 @@ void main() {
   vec2 at = point;
 
   // A short loss of signal every few seconds
-  float loss = step(0.86, random(vec2(floor(time * 2.5), 7.0)));
+  float loss = max(cut, step(0.86, random(vec2(floor(time * 2.5), 7.0))));
   // A band of interference that moves slowly down
   float gap = abs(point.y - fract(time * 0.11) * 1.3 + 0.15);
   float band = smoothstep(0.09, 0.0, gap);
@@ -97,7 +102,15 @@ const drawGlyphs = () => {
   return canvas;
 };
 
-export const badSignal = async (canvas: HTMLCanvasElement, image: HTMLImageElement) => {
+/** How long a face is shown, and how long the signal is lost around the change, in seconds */
+const TURN = 6;
+const CUT = 0.2;
+
+/**
+ * @param faces Where the faces are in the image, from 0 at its left edge to 1 at its right
+ *   edge. They are shown in turn where less than half of the width of the image fits.
+ */
+export const badSignal = async (canvas: HTMLCanvasElement, image: HTMLImageElement, faces: number[] = []) => {
   const gl = canvas.getContext('webgl', { alpha: true, antialias: false });
   if (!gl) {
     return;
@@ -141,6 +154,12 @@ export const badSignal = async (canvas: HTMLCanvasElement, image: HTMLImageEleme
 
   const uniform = (name: string) => gl.getUniformLocation(program, name);
   const [size, crop, time] = [uniform('size'), uniform('crop'), uniform('time')];
+  const [focus, cut] = [uniform('focus'), uniform('cut')];
+  // The first one shown is the face nearest the middle, which the image without WebGL shows too
+  const middle = faces.reduce(
+    (best, face, index) => (Math.abs(face - 0.5) < Math.abs(faces[best] - 0.5) ? index : best),
+    0
+  );
   gl.uniform1i(uniform('glyphs'), 1);
   const pointer = uniform('pointer');
   const movePointer = (x: number, y: number) => gl.uniform2f(pointer, x, y);
@@ -161,8 +180,19 @@ export const badSignal = async (canvas: HTMLCanvasElement, image: HTMLImageEleme
     }
     const ratio = width / height / (image.naturalWidth / image.naturalHeight);
     gl.uniform2f(size, width, height);
-    gl.uniform2f(crop, Math.min(ratio, 1), Math.min(1 / ratio, 1));
-    gl.uniform1f(time, (now / 1000) % 600);
+    const shown = Math.min(ratio, 1);
+    const seconds = (now / 1000) % 600;
+    const turns = faces.length > 1 && shown < 0.5 && !still.matches;
+    const face = turns ? (middle + Math.floor(seconds / TURN)) % faces.length : undefined;
+    // The part of the image that is shown stays inside it
+    const at = face === undefined ? 0.5 : Math.min(1 - shown / 2, Math.max(shown / 2, faces[face]));
+    const since = seconds % TURN;
+    gl.uniform2f(crop, shown, Math.min(1 / ratio, 1));
+    gl.uniform1f(focus, at);
+    gl.uniform1f(cut, turns && (since < CUT || since > TURN - CUT) ? 1 : 0);
+    if (face === undefined) delete canvas.dataset.face;
+    else canvas.dataset.face = String(face);
+    gl.uniform1f(time, seconds);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   const loop = (now: number) => {

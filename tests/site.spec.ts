@@ -145,6 +145,26 @@ test.describe('site', () => {
     expect(errors).toEqual([]);
   });
 
+  test('front page image shows the faces in turn on a phone', async ({ page }) => {
+    const canvas = page.locator('.screen canvas');
+    // All three faces fit a wide screen
+    await page.goto('/');
+    await expect
+      .poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.width === el.clientWidth))
+      .toBe(true);
+    await expect(canvas).not.toHaveAttribute('data-face');
+
+    // A phone starts from the face in the middle and changes it every few seconds
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(canvas).toHaveAttribute('data-face', /^[012]$/);
+    const first = await canvas.getAttribute('data-face');
+    await expect(canvas).not.toHaveAttribute('data-face', first!, { timeout: 8000 });
+
+    // Nothing moves for those who have asked for that
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(canvas).not.toHaveAttribute('data-face');
+  });
+
   test('light flashes through the logo, except with reduced motion', async ({ page }) => {
     const light = page.locator('header .light');
     await page.goto('/');

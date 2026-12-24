@@ -24,6 +24,7 @@ color: '#4d0a10' # background of the menu, dark enough for white text
 hero: # large image at the top, instead of the title
   image: ./gigs.jpg # next to the Markdown file
   alt: What the image shows
+  faces: [0.16, 0.5, 0.82] # where the faces are from left (0) to right (1): a phone shows them in turn
   player: true # adds the player of our tracks below the image
 players: # shown after the text
   - title: A video

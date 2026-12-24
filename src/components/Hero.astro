@@ -12,7 +12,7 @@ const { title, hero } = Astro.props;
 ---
 
 <div class="hero">
-  <div class="screen">
+  <div class="screen" data-faces={hero.faces.join(' ')}>
     <Image
       src={hero.image}
       alt={hero.alt}
@@ -32,7 +32,8 @@ const { title, hero } = Astro.props;
   import { badSignal } from '../scripts/bad-signal';
 
   const screen: HTMLElement = document.querySelector('.screen')!;
-  badSignal(screen.querySelector('canvas')!, screen.querySelector('img')!);
+  const faces = screen.dataset.faces!.split(' ').filter(Boolean).map(Number);
+  badSignal(screen.querySelector('canvas')!, screen.querySelector('img')!, faces);
 </script>
 
 <style>
