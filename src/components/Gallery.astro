@@ -70,6 +70,9 @@ const photos = await Promise.all(
       }
       event.preventDefault();
       show(index);
+      // A page that fits the window has no scrollbar, and would move if room was kept for one
+      const page = document.documentElement;
+      page.classList.toggle('scrollbar', window.innerWidth > page.clientWidth);
       dialog.showModal();
     })
   );
@@ -170,6 +173,16 @@ const photos = await Promise.all(
       --gap: 6px;
       --columns: 4;
     }
+  }
+
+  /* The page does not scroll behind an open photo */
+  :global(html:has(dialog[open])) {
+    overflow: hidden;
+  }
+
+  /* Without the room of the scrollbar the page would move sideways */
+  :global(html.scrollbar:has(dialog[open])) {
+    scrollbar-gutter: stable;
   }
 
   dialog {

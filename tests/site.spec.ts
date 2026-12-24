@@ -433,6 +433,40 @@ for (const { path, data } of pages.filter(({ data }) => data.gallery?.length)) {
       await expect(dialog).toBeHidden();
       await expect(page).toHaveURL(path);
     });
+
+    test('stays in place behind an open photo', async ({ playwright, baseURL }) => {
+      // Playwright hides the scrollbars, and without them nothing could move sideways
+      const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+      const page = await browser.newPage({ baseURL });
+      const photo = page.locator('.gallery a').first();
+      const place = () => photo.evaluate((el) => [el.getBoundingClientRect().x, el.clientWidth, scrollY]);
+      // With a scrollbar, and in a window so high that there is none
+      for (const [height, scrolls] of [
+        [720, true],
+        [2000, false],
+      ] as const) {
+        await page.setViewportSize({ width: 1280, height });
+        await page.goto(path);
+        expect(await page.evaluate(() => innerWidth > document.documentElement.clientWidth)).toBe(scrolls);
+        const before = await place();
+        await photo.click();
+        await expect(page.getByRole('dialog')).toBeVisible();
+        expect(await place()).toEqual(before);
+        await page.mouse.wheel(0, 600);
+        // Long enough for the page to scroll, if it did
+        await page.waitForTimeout(500);
+        expect(await place()).toEqual(before);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toBeHidden();
+        expect(await place()).toEqual(before);
+        if (scrolls) {
+          // The page scrolls again when the photo is closed
+          await page.mouse.wheel(0, 600);
+          await expect.poll(async () => (await place())[2]).toBeGreaterThan(0);
+        }
+      }
+      await browser.close();
+    });
   });
 }
 
