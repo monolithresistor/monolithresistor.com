@@ -1250,11 +1250,12 @@ const decks = songs.map((song) => {
     text-transform: uppercase;
   }
 
-  /* Three switches fit beside the label on a phone when they give way */
+  /* The switches give way where the row is narrow, but never so far that their names break */
   .master .wave {
     flex: 0 1 4.5rem;
-    min-width: 0;
-    padding-inline: 0;
+    min-width: max-content;
+    padding-inline: 0.3rem;
+    white-space: nowrap;
   }
 
   /* The scope, the level meter or the spectrum, in a box like those of the tempo and the bar */
@@ -1748,6 +1749,22 @@ const decks = songs.map((song) => {
   /* Outside the scale */
   .dial:has(:focus-visible) {
     outline-offset: 9px;
+  }
+
+  /* On the narrowest phones the master row has less room between and inside its switches */
+  @container (max-width: 18.5rem) {
+    .master {
+      gap: 0.2rem;
+    }
+
+    .master .label,
+    .master [data-show] {
+      margin-inline: 0;
+    }
+
+    .master .wave {
+      padding-inline: 0.15rem;
+    }
   }
 
   @container (min-width: 34rem) {
