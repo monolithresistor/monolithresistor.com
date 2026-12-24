@@ -94,7 +94,9 @@ const decks = songs.map((song) => {
         </span>
         <output aria-label="Bar">001/{String(first.bars).padStart(3, '0')}</output>
       </div>
-      <p class="about">Our tracks, played live in your browser. Mute the drums and turn the knobs.</p>
+      <p class="about">
+        <span>Our tracks, played live in your browser. Mute the drums and turn the knobs.</span>
+      </p>
       <div class="master">
         <div class="stages" role="group" aria-label="Master">
           <span class="label">Master</span>
@@ -1448,8 +1450,13 @@ const decks = songs.map((song) => {
     content: ' >';
   }
 
+  /* In place of the words, so that the player does not grow */
+  [data-failed] .about span {
+    display: none;
+  }
+
   [data-failed] .about::after {
-    content: ' Sound did not start. Check your connection, or try another browser.';
+    content: 'Sound did not start. Check your connection, or try another browser.';
     color: var(--white);
   }
 

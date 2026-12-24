@@ -476,9 +476,13 @@ test.describe('Player', () => {
     const play = machine.locator('.play');
     const message = () =>
       machine.locator('.about').evaluate((about) => getComputedStyle(about, '::after').content);
+    await page.setViewportSize({ width: 1366, height: 900 });
+    const height = () => machine.locator('.transport').evaluate((row) => row.clientHeight);
+    const before = await height();
     await page.route('**/electrostatic/bd.wav', (route) => route.abort());
     await play.click();
     await expect(machine).toHaveAttribute('data-failed', '');
+    expect(await height()).toBe(before);
     await expect(machine).not.toHaveAttribute('data-loading');
     await expect(play).toHaveAttribute('aria-pressed', 'false');
     expect(await message()).toContain('Sound did not start');
