@@ -933,7 +933,14 @@ const decks = songs.map((song) => {
       select(songs.find(({ id }) => id === option.dataset.song)!);
     }
 
-    chosen.addEventListener('click', () => openTracks(chosen.ariaExpanded !== 'true'));
+    // Safari does not focus a button that is clicked. The focus would leave the menu, which closes
+    // it, and the click would open it again. So the focus stays where it is until the click.
+    chosen.addEventListener('mousedown', (event) => event.preventDefault());
+    chosen.addEventListener('click', () => {
+      const open = chosen.ariaExpanded !== 'true';
+      openTracks(open);
+      if (!open) chosen.focus();
+    });
     chosen.addEventListener('keydown', (event) => {
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
       event.preventDefault();

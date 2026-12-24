@@ -45,6 +45,20 @@ test.describe('Player', () => {
     await expect(track).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(machine.getByRole('listbox')).toBeVisible();
+
+    // A press of the button leaves the focus in the menu, as WebKit would close it and the click
+    // open it again. The click closes it.
+    const option = machine.getByRole('option', { name: 'Electrostatic' });
+    await expect(option).toBeFocused();
+    await track.hover();
+    await page.mouse.down();
+    await expect(option).toBeFocused();
+    await page.mouse.up();
+    await expect(machine.getByRole('listbox')).toBeHidden();
+    await expect(track).toBeFocused();
+
+    await page.keyboard.press('ArrowDown');
+    await expect(machine.getByRole('listbox')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(machine.getByRole('listbox')).toBeHidden();
     // Only the machines of the chosen track are shown
