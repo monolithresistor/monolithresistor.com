@@ -5,6 +5,7 @@ import bringhere from '../data/bringhere.json';
 import dials from '../data/dials.json';
 import electrostatic from '../data/electrostatic.json';
 import europa from '../data/europa.json';
+import insider from '../data/insider.json';
 import ocean from '../data/ocean.json';
 import trustmeiamdoctor from '../data/trustmeiamdoctor.json';
 
@@ -209,7 +210,15 @@ export interface Song {
   tracks: Track[];
 }
 
-export const songs = [electrostatic, europa, trustmeiamdoctor, bringhere, dials, ocean] as unknown as Song[];
+export const songs = [
+  electrostatic,
+  europa,
+  trustmeiamdoctor,
+  bringhere,
+  dials,
+  ocean,
+  insider,
+] as unknown as Song[];
 
 /** Length of a sixteenth note in seconds */
 export const stepLength = (song: Song) => 60 / song.bpm / 4;
