@@ -5,6 +5,7 @@ import bringhere from '../data/bringhere.json';
 import dials from '../data/dials.json';
 import electrostatic from '../data/electrostatic.json';
 import europa from '../data/europa.json';
+import insider from '../data/insider.json';
 import ocean from '../data/ocean.json';
 import trustmeiamdoctor from '../data/trustmeiamdoctor.json';
 
@@ -167,6 +168,8 @@ interface Instrument extends Base {
   wave?: Wave;
   /** How many cents the cutoff knob moves the filter from end to end, 4800 when left out */
   sweep?: number;
+  /** The knobs of the panel of this machine, those of its kind when left out */
+  panel?: Knob[];
 }
 
 export interface MonoTrack extends Instrument {
@@ -181,6 +184,11 @@ export interface PolyTrack extends Instrument {
   voice: 'sampler' | 'strings' | 'organ' | 'vox' | 'arp' | 'guitar' | 'sid' | 'piano';
   /** The notes of a chord are played one after another within its length, as an arpeggio */
   spread?: boolean;
+  /**
+   * The sound chip plays the notes of a chord together, one on each of its three voices, while
+   * its Arp knob is at zero. Turned up, or without this, it plays them one at a time.
+   */
+  together?: boolean;
   /** How late the odd steps are played, as a part of a step: 0.5 is halfway to the next one */
   swing?: number;
   /**
@@ -199,6 +207,9 @@ export interface PolyTrack extends Instrument {
 
 export type Track = DrumTrack | MonoTrack | PolyTrack;
 
+/** The knobs of the panel of an instrument, in their order */
+export const panelOf = (track: MonoTrack | PolyTrack): readonly Knob[] => track.panel ?? VOICES[track.voice];
+
 export interface Song {
   id: string;
   title: string;
@@ -209,7 +220,15 @@ export interface Song {
   tracks: Track[];
 }
 
-export const songs = [electrostatic, europa, trustmeiamdoctor, bringhere, dials, ocean] as unknown as Song[];
+export const songs = [
+  electrostatic,
+  europa,
+  trustmeiamdoctor,
+  bringhere,
+  dials,
+  ocean,
+  insider,
+] as unknown as Song[];
 
 /** Length of a sixteenth note in seconds */
 export const stepLength = (song: Song) => 60 / song.bpm / 4;
@@ -452,7 +471,16 @@ function createStrip(
   const damping = new BiquadFilterNode(context, { type: 'lowpass', frequency: 2600 });
 
   filters[0].connect(filters[1]).connect(amplifier).connect(drive);
-  drive.connect(shaper).connect(volume).connect(fader).connect(power).connect(output);
+  // A machine that plays one note at a time and has the Bit knob gets the bitcrusher after its drive
+  const crusher =
+    track.kind === 'mono' && panelOf(track).includes('bit') && crushers.has(context)
+      ? new AudioWorkletNode(context, 'crusher')
+      : undefined;
+  const crush = crusher?.parameters.get('amount');
+  drive.connect(shaper);
+  if (crusher) shaper.connect(crusher).connect(volume);
+  else shaper.connect(volume);
+  volume.connect(fader).connect(power).connect(output);
   power.connect(send).connect(delay).connect(damping).connect(output);
   damping.connect(feedback).connect(delay);
 
@@ -484,6 +512,7 @@ function createStrip(
     if (key === 'cutoff') return [[knob.offset, (amount - 0.5) * (track.sweep ?? 4800) + bias]];
     if (key === 'env') return [[depth.gain, amount * 5200]];
     if (key === 'delay') return [[send.gain, amount * 0.8]];
+    if (key === 'bit') return crush ? [[crush, amount]] : [];
     // The Q of these filters is the height of the peak in decibels
     if (key === 'resonance') {
       return [
@@ -855,7 +884,7 @@ function createPoly(
   const loops = new DynamicsCompressorNode(context, { knee: 8, ratio: 5, attack: 0.005, release: 0.15 });
   // After it comes the bitcrusher, in the machines that have its knob
   const crusher =
-    (VOICES[track.voice] as readonly Knob[]).includes('bit') && crushers.has(context)
+    panelOf(track).includes('bit') && crushers.has(context)
       ? new AudioWorkletNode(context, 'crusher')
       : undefined;
   if (crusher) loops.connect(crusher).connect(mix);
@@ -1052,7 +1081,10 @@ function createPoly(
       const release = arp ? 0.012 + values.release * 0.3 : 0.04 + values.release * 0.6;
       const notes = track.chords[pattern.c[index] - 1];
       if (sid) {
-        playChip(notes, time, last, velocity);
+        // One voice that jumps between the notes is quieter than three voices that hold them
+        if (!track.together) playChip(notes, time, last, velocity);
+        else if (values.rate > 0) playChip(notes, time, last, velocity * 1.7);
+        else for (const note of notes) playChip([note], time, last, velocity);
         return;
       }
       if (piano) {
@@ -1165,11 +1197,12 @@ function createDrums(
 
 /** Builds the machines of a song into an audio context. They play the steps given to schedule(). */
 /** The stages of the master bus, which every track plays through */
-export const MASTERING = { comp: 'Comp', tape: 'Tape' } as const;
+export const MASTERING = { comp: 'Comp', tape: 'Tape', dolby: 'Dolby' } as const;
 export type Mastering = Record<keyof typeof MASTERING, boolean>;
 
 const TAPE = { push: 1.4, level: 0.9 };
 const COMP_LEVEL = 0.88;
+const DOLBY = { split: 1800, level: 1, roll: -1.5 };
 const tapeCurve = new Float32Array(2049).map((_, index) => Math.tanh((index / 1024 - 1) * 1.6) / 1.6);
 
 export function createEngine(
@@ -1177,9 +1210,10 @@ export function createEngine(
   song: Song,
   samples: Samples,
   settings: Settings = defaults(song),
-  mastering: Mastering = { comp: false, tape: false }
+  mastering: Mastering = { comp: false, tape: false, dolby: false }
 ) {
-  // The master bus: every machine plays into the tape, the tape into the compressor and that into the limiter.
+  // The master bus: every machine plays into the noise reduction, that into the tape, the tape into the
+  // compressor and that into the limiter.
   // A stage that is switched off lets the sound past it untouched.
   const bus = new GainNode(context, { gain: song.gain ?? 1 });
   const limiter = new DynamicsCompressorNode(context, {
@@ -1221,6 +1255,25 @@ export function createEngine(
   const compOut = new GainNode(context, { gain: COMP_LEVEL });
   comp.connect(compOut);
 
+  // Noise reduction of a cassette deck: the top of the sound is pressed together on its own, which
+  // lifts its quiet parts and holds its loud ones, and the bottom goes past untouched
+  const dolbyIn = new GainNode(context);
+  const top = new BiquadFilterNode(context, { type: 'highpass', frequency: DOLBY.split, Q: -3.01 });
+  const under = new GainNode(context, { gain: -1 });
+  const press = new DynamicsCompressorNode(context, {
+    threshold: -42,
+    knee: 12,
+    ratio: 2.5,
+    attack: 0.003,
+    release: 0.1,
+  });
+  const pressed = new GainNode(context, { gain: DOLBY.level });
+  const hiss = new BiquadFilterNode(context, { type: 'highshelf', frequency: 10000, gain: DOLBY.roll });
+  // The bottom is the sound without its top
+  dolbyIn.connect(hiss);
+  dolbyIn.connect(top).connect(under).connect(hiss);
+  top.connect(press).connect(pressed).connect(hiss);
+
   /** A stage with a way past it, and the switch between the two */
   function stage(input: AudioNode, first: AudioNode, last: AudioNode, output: AudioNode, on: boolean) {
     const wet = new GainNode(context, { gain: on ? 1 : 0 });
@@ -1233,9 +1286,11 @@ export function createEngine(
       dry.gain.setTargetAtTime(to ? 0 : 1, context.currentTime, 0.01);
     };
   }
+  const reduced = new GainNode(context);
   const taped = new GainNode(context);
   const switches = {
-    tape: stage(bus, tapeIn, tapeOut, taped, mastering.tape),
+    dolby: stage(bus, dolbyIn, hiss, reduced, mastering.dolby),
+    tape: stage(reduced, tapeIn, tapeOut, taped, mastering.tape),
     comp: stage(taped, comp, compOut, limiter, mastering.comp),
   };
 

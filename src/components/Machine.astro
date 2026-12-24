@@ -7,8 +7,8 @@ import {
   SOUNDS,
   STEPS,
   type Wave,
-  VOICES,
   defaults,
+  panelOf,
   patternName,
   plays,
   songs,
@@ -246,7 +246,7 @@ const decks = songs.map((song) => {
                   </div>
                 )}
                 <div class="knobs">
-                  {VOICES[track.voice].map((knob) => (
+                  {panelOf(track).map((knob) => (
                     <label class="knob">
                       <span class="dial" style={`--v:${track.knobs[knob] ?? 0}`}>
                         <input
@@ -570,7 +570,7 @@ const decks = songs.map((song) => {
     }
 
     // The master bus is the same for every track
-    const mastering: Mastering = { comp: false, tape: false };
+    const mastering: Mastering = { comp: false, tape: false, dolby: false };
     for (const button of root.querySelectorAll<HTMLButtonElement>('[data-master]')) {
       button.addEventListener('click', () => {
         const key = button.dataset.master as keyof Mastering;
@@ -1008,8 +1008,11 @@ const decks = songs.map((song) => {
     text-transform: uppercase;
   }
 
+  /* Three switches fit beside the label on a phone when they give way */
   .master .wave {
-    min-width: 4.5rem;
+    flex: 0 1 4.5rem;
+    min-width: 0;
+    padding-inline: 0;
   }
 
   /* The scope, the level meter or the spectrum, in a box like those of the tempo and the bar */

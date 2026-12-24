@@ -32,6 +32,7 @@ test.describe('Player', () => {
       'Bring Here',
       'Dials',
       'Ocean',
+      'Insider',
     ]);
     await expect(machine.getByRole('option', { name: 'Electrostatic' })).toBeFocused();
     await expect.poll(turn).toBe('matrix(0, 1, -1, 0, 0, 0)');
@@ -108,6 +109,12 @@ test.describe('Player', () => {
         `/ocean/${drum}.wav`,
         `/ocean/tr808/${drum}.wav`,
         `/ocean/tr606/${drum}.wav`,
+      ]),
+      // The three kits of the seventh track
+      ...['bd', 'sd', 'ch', 'oh', 'cy'].flatMap((drum) => [
+        `/insider/${drum}.wav`,
+        `/insider/tr909/${drum}.wav`,
+        `/insider/tr606/${drum}.wav`,
       ]),
     ];
     for (const sample of samples) {
@@ -245,10 +252,10 @@ test.describe('Player', () => {
     await expect(position).toHaveText(`${String(Math.floor(song.bars / 2) + 1).padStart(3, '0')}/${last}`);
   });
 
-  test('master bus has a compressor and a tape for every track', async ({ page }) => {
+  test('master bus has a compressor, a tape and a noise reduction for every track', async ({ page }) => {
     await page.goto('/');
     const master = page.locator('.machine').getByRole('group', { name: 'Master' });
-    await expect(master.getByRole('button')).toHaveText(['Comp', 'Tape']);
+    await expect(master.getByRole('button')).toHaveText(['Comp', 'Tape', 'Dolby']);
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
 
@@ -259,6 +266,8 @@ test.describe('Player', () => {
     await expect(page.locator('.machine .play')).toHaveAttribute('aria-pressed', 'true');
     await master.getByRole('button', { name: 'Comp' }).click();
     await master.getByRole('button', { name: 'Tape' }).click();
+    await master.getByRole('button', { name: 'Dolby' }).click();
+    await expect(master.getByRole('button', { name: 'Dolby' })).toHaveAttribute('aria-pressed', 'true');
     await expect(master.getByRole('button', { name: 'Comp' })).toHaveAttribute('aria-pressed', 'true');
     await expect(master.getByRole('button', { name: 'Tape' })).toHaveAttribute('aria-pressed', 'false');
 
@@ -457,6 +466,42 @@ test.describe('Player', () => {
     await sounds('c64', 'Waveform').last().click();
     await chip.getByRole('slider', { name: 'PW' }).fill('80');
     await chip.getByRole('slider', { name: 'Arp' }).fill('20');
+    await page.waitForTimeout(800);
+    expect(errors).toEqual([]);
+  });
+
+  test('C-64 of Insider holds its chords until its Arp knob is turned', async ({ page }) => {
+    await page.goto('/');
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const machine = page.locator('.machine');
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Insider' }).click();
+    const deck = machine.locator('[data-deck="insider"]');
+    await expect(deck.locator('h3')).toHaveText([
+      /Drums/,
+      /Synth\s+Bass/,
+      /TB-303\s+Lead/,
+      /C-64\s+Chords/,
+      /JP-8000\s+Lead/,
+    ]);
+    const chip = deck.locator('[data-synth="c64"]');
+    for (const knob of ['Cutoff', 'Reso', 'PW', 'Arp', 'Delay']) {
+      await expect(chip.getByRole('slider', { name: knob })).toHaveCount(1);
+    }
+    const arp = chip.getByRole('slider', { name: 'Arp' });
+    await expect(arp).toHaveValue('0');
+    // The TB-303 of this track has a bitcrusher where the others have their drive
+    const acid = deck.locator('[data-synth="lead"]');
+    await expect(acid.getByRole('slider', { name: 'Bit' })).toHaveCount(1);
+    await expect(acid.getByRole('slider', { name: 'Drive' })).toHaveCount(0);
+
+    // Bar 17 has the chords
+    await deck.getByRole('slider', { name: 'Position in the song' }).focus();
+    for (let jump = 0; jump < 2; jump += 1) await page.keyboard.press('PageUp');
+    await machine.getByRole('button', { name: 'Play Insider' }).click();
+    await expect(deck.locator('.now').first()).toBeVisible();
+    await arp.fill('40');
     await page.waitForTimeout(800);
     expect(errors).toEqual([]);
   });
