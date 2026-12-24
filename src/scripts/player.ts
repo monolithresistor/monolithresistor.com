@@ -7,6 +7,7 @@ import dials from '../data/dials.json';
 import electrostatic from '../data/electrostatic.json';
 import europa from '../data/europa.json';
 import insider from '../data/insider.json';
+import lastbarrel from '../data/lastbarrel.json';
 import ocean from '../data/ocean.json';
 import trustmeiamdoctor from '../data/trustmeiamdoctor.json';
 import { randomAcid } from './random-acid';
@@ -41,13 +42,14 @@ export const SOUNDS = {
     group: 'Sound',
     options: { drawbar: 'Drawbar', houseorgan: 'House', percorgan: 'Perc' },
   },
-  vox: { label: 'Sound', group: 'Sound', options: { speech: 'Speech', modem: 'Modem' } },
+  // What the sampler plays: speech, a modem, or the drums of a Commodore 64
+  vox: { label: 'Sound', group: 'Sound', options: { speech: 'Speech', modem: 'Modem', chip: 'Drums' } },
   // The one loop of the guitar, named as the sounds of the other samplers are
   guitar: { label: 'Sound', group: 'Sound', options: { riff: 'Riff' } },
   arp: {
     label: 'Sound',
     group: 'Sound',
-    options: { supersaw: 'Supersaw', pulse: 'Pulse', octave: 'Octave' },
+    options: { supersaw: 'Supersaw', pulse: 'Pulse', octave: 'Octave', square: 'Square', fifth: 'Fifth' },
   },
   // The three waveforms of the sound chip of the Commodore 64
   sid: { label: 'Wave', group: 'Waveform', options: { pulse: 'Pulse', saw: 'Saw', tri: 'Triangle' } },
@@ -221,10 +223,11 @@ export interface PolyTrack extends Instrument {
   /** How late the odd steps are played, as a part of a step: 0.5 is halfway to the next one */
   swing?: number;
   /**
-   * A loop of this many bars that the sampler plays from public/<song>/<file>.flac. Its first
-   * bar is bar `from` of the song. The chords are then only shown, and open the filter.
+   * A loop that the sampler plays from public/<song>/<file>.flac. The chords are then only shown,
+   * and open the filter. A sampler that has several loops plays in each bar the one numbered by
+   * the chord struck on its first step.
    */
-  sample?: { file: string; bars: number; from: number };
+  sample?: Loop | Loop[];
   /** MIDI notes of the chords */
   chords: number[][];
   /**
@@ -234,7 +237,21 @@ export interface PolyTrack extends Instrument {
   patterns: { c: number[]; l: number[]; v?: string }[];
 }
 
+/** A loop of a sampler */
+export interface Loop {
+  file: string;
+  /** How many bars long the loop is, and the bar of the song that its first bar is */
+  bars: number;
+  from: number;
+  /** The bar of the file that the loop starts at, when the file holds several loops: 0 when left out */
+  at?: number;
+}
+
 export type Track = DrumTrack | MonoTrack | PolyTrack;
+
+/** The loops of a sampler */
+const loopsOf = (track: PolyTrack) =>
+  Array.isArray(track.sample) ? track.sample : track.sample ? [track.sample] : [];
 
 /** The knobs of the panel of an instrument, in their order */
 export const panelOf = (track: MonoTrack | PolyTrack): readonly Knob[] => track.panel ?? VOICES[track.voice];
@@ -264,6 +281,7 @@ const recorded = [
   ocean,
   insider,
   aluminium,
+  lastbarrel,
 ] as unknown as Song[];
 // The last one is not a track of the band: the machines of Electrostatic play notes made up on the spot
 export const songs = [...recorded, randomAcid(recorded[0])];
@@ -466,8 +484,8 @@ export async function loadSamples(context: BaseAudioContext, song: Song): Promis
             .slice(1)
             .flatMap((kit) => track.sounds.map(({ id }) => [`${kit}/${id}`, `${kit}/${id}.wav`])),
         ]
-      : track.kind === 'poly' && track.sample
-        ? [[track.sample.file, `${track.sample.file}.flac`]]
+      : track.kind === 'poly'
+        ? [...new Set(loopsOf(track).map(({ file }) => file))].map((file) => [file, `${file}.flac`])
         : []
   );
   const buffers = await Promise.all(
@@ -1162,11 +1180,18 @@ function createPoly(
   }
 
   function playLoop(bar: number, time: number) {
-    const { file, bars, from } = track.sample!;
+    const all = loopsOf(track);
+    const { file, bars, from, at = 0 } = all[track.patterns[track.order[bar]].c[0] - 1] ?? all[0];
     const length = STEPS * step;
     const join = 0.02;
     const first = time < join;
-    const source = new AudioBufferSourceNode(context, { buffer: samples[file], loop: true });
+    // The loop goes round within its own part of the file
+    const source = new AudioBufferSourceNode(context, {
+      buffer: samples[file],
+      loop: true,
+      loopStart: at * length,
+      loopEnd: (at + bars) * length,
+    });
     const gain = new GainNode(context, { gain: 0 });
     const offset = ((((bar - from) % bars) + bars) % bars) * length;
     // A guitar comes in where it starts to play and rings out where it stops, as its knobs say
@@ -1180,8 +1205,8 @@ function createPoly(
     gain.gain.setValueAtTime(0.3, time + length - join);
     gain.gain.linearRampToValueAtTime(0, time + length + fall);
     source.connect(gain).connect(loops);
-    if (first) source.start(time, offset);
-    else source.start(time - join, (offset - join + bars * length) % (bars * length));
+    if (first) source.start(time, at * length + offset);
+    else source.start(time - join, at * length + ((offset - join + bars * length) % (bars * length)));
     source.stop(time + length + fall);
     ring(source);
   }
@@ -1257,7 +1282,9 @@ function createPoly(
             ? [-27, -13, 0, 13, 27]
             : arp && sound === 'octave'
               ? [-6, 1206]
-              : [-7, 7];
+              : arp && sound === 'fifth'
+                ? [-6, 6, 702]
+                : [-7, 7];
       notes.forEach((written, position) => {
         // An arpeggio shares the length between its notes
         const share = track.spread ? (last - time) / notes.length : 0;
@@ -1272,7 +1299,7 @@ function createPoly(
         const level =
           0.05 *
           velocity *
-          (sound === 'pulse' || organ ? (LEVELS[sound] ?? 1) : 1) *
+          (sound === 'pulse' || organ ? (LEVELS[sound] ?? 1) : arp && sound === 'square' ? 0.6 : 1) *
           (2 / stack.length) ** 0.5;
         gain.gain.linearRampToValueAtTime(level, from + attack);
         // The percussive organ falls back after its strike
@@ -1287,7 +1314,7 @@ function createPoly(
             vibratos[row].depth.connect(oscillator.detune);
           } else if (organ) oscillator.setPeriodicWave(organs[sound] ?? organs.drawbar!);
           else if (sound === 'pulse') oscillator.setPeriodicWave(pulse);
-          else oscillator.type = 'sawtooth';
+          else oscillator.type = arp && sound === 'square' ? 'square' : 'sawtooth';
           oscillator.connect(gain);
           oscillator.start(from);
           oscillator.stop(Math.max(end, from + attack) + release * 6);

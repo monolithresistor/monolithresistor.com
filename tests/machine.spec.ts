@@ -34,6 +34,7 @@ test.describe('Player', () => {
       'Ocean',
       'Insider',
       'A Luminium',
+      'Last Barrel',
       'Random Acid Song',
     ]);
     await expect(machine.getByRole('option', { name: 'Electrostatic' })).toBeFocused();
@@ -133,6 +134,16 @@ test.describe('Player', () => {
         `/aluminium/tr909/${drum}.wav`,
         `/aluminium/tr707/${drum}.wav`,
       ]),
+      // The ninth track starts with the TR-707 too. Its shaker, congas and bongos are those of a
+      // TR-727, the same in every kit.
+      ...['bd', 'sd', 'sh', 'lc', 'hc', 'lb', 'hb'].flatMap((drum) => [
+        `/lastbarrel/${drum}.wav`,
+        `/lastbarrel/tr909/${drum}.wav`,
+        `/lastbarrel/tr808/${drum}.wav`,
+        `/lastbarrel/tr606/${drum}.wav`,
+      ]),
+      // The two loops of its sampler are in one file
+      '/lastbarrel/c64.flac',
     ];
     for (const sample of samples) {
       const response = await request.get(sample);
@@ -653,6 +664,69 @@ test.describe('Player', () => {
     await expect(deck.locator('.now').first()).toBeVisible();
     await arp.fill('40');
     await page.waitForTimeout(800);
+    expect(errors).toEqual([]);
+  });
+
+  test('Last Barrel has the percussion of a TR-727 and a sampler with two loops', async ({ page }) => {
+    await page.goto('/');
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const machine = page.locator('.machine');
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Last Barrel' }).click();
+    await expect(machine.locator('.tempo')).toHaveText('112 BPM');
+    const deck = machine.locator('[data-deck="lastbarrel"]');
+    await expect(deck.locator('h3')).toHaveText([
+      /Drums/,
+      /Synth\s+Bass/,
+      /TB-303\s+Lead/,
+      /JP-8000\s+Arp/,
+      /Synth\s+Lead/,
+      /Sampler\s+C-64/,
+    ]);
+    const drums = deck.locator('[data-track="drums"]');
+    await expect(drums.locator('.switch[data-drum]')).toHaveText([
+      'Kick',
+      'Snare',
+      'Shaker',
+      'Lo Conga',
+      'Hi Conga',
+      'Lo Bongo',
+      'Hi Bongo',
+    ]);
+    const kits = drums.getByRole('group', { name: 'Kit' }).getByRole('button');
+    await expect(kits).toHaveText(['TR-707', 'TR-909', 'TR-808', 'TR-606']);
+    await expect(kits.first()).toHaveAttribute('aria-pressed', 'true');
+    const sounds = (synth: string) =>
+      deck.locator(`[data-synth="${synth}"]`).getByRole('group', { name: 'Sound' }).getByRole('button');
+    // The JP-8000 has more sounds here than in the other tracks
+    await expect(sounds('jp8000')).toHaveText(['Supersaw', 'Pulse', 'Octave', 'Square', 'Fifth']);
+    await expect(sounds('bass')).toHaveText(['Perc', 'FM', 'Saw', 'Square']);
+    await expect(sounds('synth')).toHaveText(['Analog', 'Pulse', 'Choir']);
+    await expect(sounds('c64')).toHaveText(['Drums']);
+    const sampler = deck.locator('[data-synth="c64"]');
+    for (const knob of ['Cutoff', 'Reso', 'Drive', 'Bit', 'Delay']) {
+      await expect(sampler.getByRole('slider', { name: knob, exact: true })).toHaveCount(1);
+    }
+
+    // The first bars play the first loop of the sampler
+    const play = machine.getByRole('button', { name: 'Play Last Barrel' });
+    await play.click();
+    await expect(deck.locator('.now').first()).toBeVisible();
+    await page.waitForTimeout(500);
+    await play.click();
+    await expect(machine).not.toHaveAttribute('data-playing');
+    // Bar 57 has every machine of the track, and the second loop
+    await deck.getByRole('slider', { name: 'Position in the song' }).focus();
+    for (let jump = 0; jump < 7; jump += 1) await page.keyboard.press('PageUp');
+    await play.click();
+    await expect(deck.locator('.now').first()).toBeVisible();
+    for (const sound of ['Square', 'Fifth']) {
+      await sounds('jp8000').filter({ hasText: sound }).click();
+      await page.waitForTimeout(300);
+    }
+    await kits.last().click();
+    await page.waitForTimeout(500);
     expect(errors).toEqual([]);
   });
 
