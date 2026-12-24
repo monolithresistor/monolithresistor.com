@@ -176,6 +176,18 @@ const decks = songs.map((song) => {
                     {patternName(track, 0)}
                   </span>
                 </div>
+                {track.sounds.map((sound) => (
+                  <div class="row">
+                    <button class="switch" type="button" aria-pressed="true" data-drum={sound.id}>
+                      {sound.label}
+                    </button>
+                    <div class="steps" data-row={sound.id} aria-hidden="true">
+                      {steps.map((step) => (
+                        <i style={`--v:${Number(track.patterns[track.order[0]][sound.id][step]) / 9 || 0}`} />
+                      ))}
+                    </div>
+                  </div>
+                ))}
                 {track.kits && (
                   <div class="row" role="group" aria-label={SOUNDS.drums.group}>
                     <span class="label">{SOUNDS.drums.label}</span>
@@ -193,18 +205,6 @@ const decks = songs.map((song) => {
                     </div>
                   </div>
                 )}
-                {track.sounds.map((sound) => (
-                  <div class="row">
-                    <button class="switch" type="button" aria-pressed="true" data-drum={sound.id}>
-                      {sound.label}
-                    </button>
-                    <div class="steps" data-row={sound.id} aria-hidden="true">
-                      {steps.map((step) => (
-                        <i style={`--v:${Number(track.patterns[track.order[0]][sound.id][step]) / 9 || 0}`} />
-                      ))}
-                    </div>
-                  </div>
-                ))}
               </div>
             ) : (
               <div class="unit" data-track={track.id} data-synth={track.id}>

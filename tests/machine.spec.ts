@@ -31,6 +31,7 @@ test.describe('Player', () => {
       'Trust Me I Am Doctor',
       'Bring Here',
       'Dials',
+      'Ocean',
     ]);
     await expect(machine.getByRole('option', { name: 'Electrostatic' })).toBeFocused();
     await expect.poll(turn).toBe('matrix(0, 1, -1, 0, 0, 0)');
@@ -102,6 +103,12 @@ test.describe('Player', () => {
         `/dials/tr606/${drum}.wav`,
       ]),
       '/dials/modem.flac',
+      // The three kits of the sixth track
+      ...['bd', 'sd', 'cp', 'ch', 'oh', 'rd'].flatMap((drum) => [
+        `/ocean/${drum}.wav`,
+        `/ocean/tr808/${drum}.wav`,
+        `/ocean/tr606/${drum}.wav`,
+      ]),
     ];
     for (const sample of samples) {
       const response = await request.get(sample);
@@ -386,6 +393,71 @@ test.describe('Player', () => {
     await kits.last().click();
     await expect(kits.last()).toHaveAttribute('aria-pressed', 'true');
     await page.waitForTimeout(600);
+    expect(errors).toEqual([]);
+  });
+
+  test('sixth track has the sound chip of a Commodore 64 and a synthesizer that plays a piano', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const machine = page.locator('.machine');
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Ocean' }).click();
+    const deck = machine.locator('[data-deck="ocean"]');
+    await expect(deck).toBeVisible();
+    await expect(machine.locator('.tempo')).toHaveText('136 BPM');
+    await expect(deck.locator('h3')).toHaveText([
+      /Drums/,
+      /Synth\s+Bass/,
+      /TB-303\s+Lead/,
+      /Supernova\s+Arp/,
+      /Synth\s+Lead/,
+      /Synth\s+Piano/,
+      /C-64\s+Arp/,
+    ]);
+    // The switch between the kits is below the drums, as the switch of the sounds of a synthesizer is
+    const drums = deck.locator('[data-track="drums"]');
+    await expect(drums.locator('.switch[data-drum]')).toHaveText([
+      'Kick',
+      'Snare',
+      'Clap',
+      'Hat',
+      'Open Hat',
+      'Ride',
+    ]);
+    await expect(drums.locator('.row').last().getByRole('button')).toHaveText(['TR-909', 'TR-808', 'TR-606']);
+    const sounds = (synth: string, group = 'Sound') =>
+      deck.locator(`[data-synth="${synth}"]`).getByRole('group', { name: group }).getByRole('button');
+    // The sound of the recording is the one that is on
+    await expect(sounds('bass')).toHaveText(['Perc', 'FM', 'Saw', 'Square']);
+    await expect(sounds('bass').last()).toHaveAttribute('aria-pressed', 'true');
+    await expect(sounds('supernova')).toHaveText(['Octave', 'Pluck', 'Supersaw']);
+    await expect(sounds('supernova').first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(sounds('synth')).toHaveText(['Saw', 'Square', 'Supersaw']);
+    await expect(sounds('synth').first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(sounds('piano')).toHaveText(['Digital', 'Electric', 'House']);
+    await expect(sounds('c64', 'Waveform')).toHaveText(['Pulse', 'Saw', 'Triangle']);
+    const chip = deck.locator('[data-synth="c64"]');
+    for (const knob of ['Cutoff', 'Reso', 'PW', 'Arp', 'Delay']) {
+      await expect(chip.getByRole('slider', { name: knob })).toHaveCount(1);
+    }
+    const piano = deck.locator('[data-synth="piano"]');
+    for (const knob of ['Bright', 'Decay', 'Rel', 'Chorus', 'Delay']) {
+      await expect(piano.getByRole('slider', { name: knob })).toHaveCount(1);
+    }
+
+    // Bar 81 has every machine of the track
+    await deck.getByRole('slider', { name: 'Position in the song' }).focus();
+    for (let jump = 0; jump < 10; jump += 1) await page.keyboard.press('PageUp');
+    await machine.getByRole('button', { name: 'Play Ocean' }).click();
+    await expect(deck.locator('.now').first()).toBeVisible();
+    for (const synth of ['supernova', 'synth', 'piano']) await sounds(synth).last().click();
+    await sounds('c64', 'Waveform').last().click();
+    await chip.getByRole('slider', { name: 'PW' }).fill('80');
+    await chip.getByRole('slider', { name: 'Arp' }).fill('20');
+    await page.waitForTimeout(800);
     expect(errors).toEqual([]);
   });
 
