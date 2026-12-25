@@ -1,6 +1,6 @@
 # monolithresistor.com
 
-The website of Monolith Resistor, built with [Astro](https://astro.build) and hosted on Netlify.
+The website of Monolith Resistor, built with [Astro](https://astro.build) and hosted on GitHub Pages.
 
 ## Editing content
 
@@ -45,7 +45,6 @@ gallery: # photos shown after the text
   - image: ./gallery/stage.jpg
     alt: What the photo shows
     large: true # takes four times the space; leave out for a small one
-contactForm: true
 hidden: true # asks search engines not to list the page
 ---
 ```
@@ -58,23 +57,27 @@ A mistake in the settings stops the build with a message that names the file and
 
 The site is black and white, except for the menu, which has its own dark colour on every page. The front page image is shown in black and white. Photos in the gallery are faded, turn into EGA graphics (`src/scripts/ega.ts`) under the mouse and open in their original colours, so add them as they are. Page titles are drawn as ANSI graphics (`src/components/AnsiTitle.astro`) in the colour of the page, or shown as text if they have letters that are not in the font, such as ä. The font is Acidscape1, made for TheDraw and copied from the [Text to ASCII Art Generator](https://patorjk.com/software/taag/). Colours, fonts and sizes are in `src/styles/global.css`, and the bad television signal and ASCII graphics on the front page image in `src/scripts/bad-signal.ts`.
 
-## Contact form
+## Hosting
 
-Netlify receives the messages. Form detection and the address that gets notified are set in Netlify under **Forms**.
+GitHub Pages serves the site. It allows 1 GB of files and about 100 GB of traffic a month.
+
+- **The site:** `.github/workflows/deploy.yml` builds `master` and publishes it at https://www.monolithresistor.com. In the settings of this repository, under **Pages**, the source is GitHub Actions and the custom domain `www.monolithresistor.com`.
+- **Previews:** `.github/workflows/preview.yml` builds each pull request and pushes it to `pr-<number>` in the repository [previews.monolithresistor.com](https://github.com/monolithresistor/previews.monolithresistor.com), whose own Pages publishes the branch `main` at `https://previews.monolithresistor.com/pr-<number>/`. The preview is removed when the pull request is closed. The secret `PREVIEW_PUBLISH_TOKEN` is a token that may write the contents of that repository.
+- **Music in the previews:** a preview with its own copy of the records would take half of the space, so `public/music` goes to a `music` folder that all previews share. Link to it as `/music/`. Links to everything else start with `import.meta.env.BASE_URL`, as a preview is not at the root of its address. Links in Markdown files are changed by the build.
 
 ## Development
 
 Use the Node version in `.node-version` (`fnm use`).
 
-| Command             | What it does                                                             |
-| ------------------- | ------------------------------------------------------------------------ |
-| `npm install`       | Installs packages and the pre-commit hook                                |
-| `npm run dev`       | Starts the site at http://localhost:4321                                 |
-| `npm run build`     | Builds the site to `dist`                                                |
-| `npm test`          | Tests the built site. Set `BASE_URL` to test a preview or the live site. |
-| `npm run lint`      | ESLint                                                                   |
-| `npm run typecheck` | Checks types and content                                                 |
-| `npm run format`    | Formats the code                                                         |
+| Command             | What it does                                                |
+| ------------------- | ----------------------------------------------------------- |
+| `npm install`       | Installs packages and the pre-commit hook                   |
+| `npm run dev`       | Starts the site at http://localhost:4321                    |
+| `npm run build`     | Builds the site to `dist`                                   |
+| `npm test`          | Tests the built site. Set `BASE_URL` to test the live site. |
+| `npm run lint`      | ESLint                                                      |
+| `npm run typecheck` | Checks types and content                                    |
+| `npm run format`    | Formats the code                                            |
 
 ## Jukebox
 

@@ -5,7 +5,6 @@ on:
 
 permissions:
   contents: read
-  statuses: read
 
 concurrency:
   group: test-${{ github.event.pull_request.number }}
@@ -43,46 +42,3 @@ jobs:
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm run build
       - run: npm test
-
-  # Catches problems that only show up on Netlify, such as response headers that break embeds
-  preview:
-    name: Tests on the Netlify preview
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps --only-shell chromium
-      - name: Wait for the Netlify preview of this commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          for _ in $(seq 60); do
-            read -r state url < <(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/status" --jq \
-              '[.statuses[] | select(.context | endswith("/deploy-preview"))][0] | "\(.state) \(.target_url)"')
-            case "$state" in
-              success) break ;;
-              failure | error) echo "::error::The Netlify preview failed: $url"; exit 1 ;;
-            esac
-            sleep 10
-          done
-          if [ "$state" != success ]; then
-            echo "::error::The Netlify preview was not ready in time"
-            exit 1
-          fi
-          echo "BASE_URL=$url" >> "$GITHUB_ENV"
-
-          # A new preview can return "Not Found" from some of Netlify's servers for a while
-          ok=0
-          for _ in $(seq 60); do
-            if curl -sf -o /dev/null "$url"; then ok=$((ok + 1)); else ok=0; sleep 3; fi
-            if [ "$ok" -ge 15 ]; then exit 0; fi
-          done
-          echo "::error::The Netlify preview does not respond reliably"
-          exit 1
-      - run: npx playwright test --retries=2

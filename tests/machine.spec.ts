@@ -287,7 +287,7 @@ test.describe('Player', () => {
     // The first and the last bar have different patterns
     expect(await deck.locator('.pattern').allTextContents()).not.toEqual(before);
 
-    // The mouse only reaches what is on the screen, and a preview of Netlify has its toolbar at the bottom of it
+    // The mouse only reaches what is on the screen
     await map.evaluate((element) => element.scrollIntoView({ block: 'center' }));
     const box = (await map.boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);

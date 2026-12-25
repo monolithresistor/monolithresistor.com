@@ -73,7 +73,6 @@ const pages = defineCollection({
       gallery: z
         .array(z.strictObject({ image: image(), alt: z.string(), large: z.boolean().default(false) }))
         .default([]),
-      contactForm: z.boolean().default(false),
       /** Asks search engines not to list the page */
       hidden: z.boolean().default(false),
     }),
