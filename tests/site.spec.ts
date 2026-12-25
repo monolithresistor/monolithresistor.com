@@ -13,7 +13,6 @@ interface Frontmatter {
   hero?: { alt: string };
   players?: { title: string; youtube?: string; soundcloud?: number; height?: number }[];
   gallery?: { alt: string; large?: boolean }[];
-  contactForm?: boolean;
   hidden?: boolean;
 }
 
@@ -81,7 +80,6 @@ for (const { path, data, headings, links } of pages) {
         const [r, g, b] = [1, 3, 5].map((i) => parseInt(data.color!.slice(i, i + 2), 16));
         await expect(page.locator('header')).toHaveCSS('background-color', `rgb(${r}, ${g}, ${b})`);
       }
-      await expect(page.locator('form')).toHaveCount(data.contactForm ? 1 : 0);
       expect(errors).toEqual([]);
     });
 
@@ -358,7 +356,7 @@ for (const { path, data } of pages.filter(({ data }) => data.players?.length)) {
       });
     });
 
-    // YouTube shows error 153 without a referrer. Hosting headers can remove it, so run this against previews too.
+    // YouTube shows error 153 without a referrer. Hosting headers can remove it, so run this against the live site too.
     test('are requested with the site as referrer', async ({ page, baseURL }) => {
       const referrers: (string | undefined)[] = [];
       page.on('request', (request) => {
@@ -524,31 +522,6 @@ for (const { path, data } of pages.filter(({ data }) => data.gallery?.length)) {
     });
   });
 }
-
-test.describe('contact form', () => {
-  test('is set up for Netlify', async ({ page, request }) => {
-    await page.goto('/contact/');
-    const form = page.locator('form');
-    await expect(form).toHaveAttribute('method', /^post$/i);
-    await expect(form.locator('input[name="form-name"]')).toHaveValue('contact');
-    await expect(form.locator('input[name="website"]')).toBeHidden();
-    const action = await form.getAttribute('action');
-    expect((await request.get(action!)).ok()).toBe(true);
-  });
-
-  // Nothing is submitted, so the tests never send messages to the band.
-  test('requires a name, a valid email and a message', async ({ page }) => {
-    await page.goto('/contact/');
-    const isValid = () => page.locator('form').evaluate((form) => (form as HTMLFormElement).checkValidity());
-    expect(await isValid()).toBe(false);
-    await page.getByLabel('Name').fill('Test');
-    await page.getByLabel('Message').fill('Hello');
-    await page.getByLabel('Email').fill('not an address');
-    expect(await isValid()).toBe(false);
-    await page.getByLabel('Email').fill('test@example.com');
-    expect(await isValid()).toBe(true);
-  });
-});
 
 test.describe('layout', () => {
   const sizes = [

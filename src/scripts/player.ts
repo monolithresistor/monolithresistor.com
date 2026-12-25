@@ -519,7 +519,7 @@ export async function loadSamples(context: BaseAudioContext, song: Song): Promis
   );
   const buffers = await Promise.all(
     files.map(async ([id, file]) => {
-      const response = await fetch(`/${song.samples ?? song.id}/${file}`);
+      const response = await fetch(`${import.meta.env.BASE_URL}${song.samples ?? song.id}/${file}`);
       if (!response.ok) throw new Error(`No sample for ${id}`);
       return context.decodeAudioData(await response.arrayBuffer());
     })
