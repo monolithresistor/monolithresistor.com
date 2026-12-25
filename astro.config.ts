@@ -5,7 +5,7 @@ import { defineConfig } from 'astro/config';
 const base = process.env.BASE_PATH ?? '/';
 
 export default defineConfig({
-  site: 'https://www.monolithresistor.com',
+  site: 'https://monolithresistor.com',
   base,
   // Show text exactly as written, without changing "..." or quotes
   markdown: {

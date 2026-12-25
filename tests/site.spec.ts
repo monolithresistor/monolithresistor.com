@@ -97,17 +97,14 @@ for (const { path, data, headings, links } of pages) {
           await expect(meta(page, key)).toHaveAttribute('content', data.description);
         }
       }
-      await expect(meta(page, 'og:url')).toHaveAttribute(
-        'content',
-        `https://www.monolithresistor.com${path}`
-      );
+      await expect(meta(page, 'og:url')).toHaveAttribute('content', `https://monolithresistor.com${path}`);
       await expect(meta(page, 'robots')).toHaveCount(data.hidden ? 1 : 0);
     });
 
     test('has a working share image', async ({ page, request }) => {
       await page.goto(path);
       const image = await meta(page, 'og:image').getAttribute('content');
-      expect(image).toMatch(/^https:\/\/www\.monolithresistor\.com\//);
+      expect(image).toMatch(/^https:\/\/monolithresistor\.com\//);
       const response = await request.get(new URL(image!).pathname);
       expect(response.ok()).toBe(true);
       expect(response.headers()['content-type']).toBe('image/jpeg');
