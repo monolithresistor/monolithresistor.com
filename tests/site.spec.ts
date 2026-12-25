@@ -11,7 +11,14 @@ interface Frontmatter {
   color?: string;
   menu?: { label: string; order: number };
   hero?: { alt: string };
-  players?: { title: string; youtube?: string; soundcloud?: number; height?: number }[];
+  albums?: {
+    title: string;
+    type: string;
+    year: number;
+    folder: string;
+    tracks: { title: string; length: string }[];
+  }[];
+  players?: { title: string; youtube: string }[];
   gallery?: { alt: string; large?: boolean }[];
   contactForm?: boolean;
   hidden?: boolean;
@@ -34,9 +41,7 @@ const pages = readdirSync(dir, { recursive: true, encoding: 'utf8' })
 
 // Third-party players are slow and not under test.
 test.beforeEach(async ({ page }) => {
-  await page.route(/youtube\.com|soundcloud\.com/, (route) =>
-    route.fulfill({ contentType: 'text/html', body: '' })
-  );
+  await page.route(/youtube\.com/, (route) => route.fulfill({ contentType: 'text/html', body: '' }));
 });
 
 const embeds = (page: Page) => page.locator('main iframe');
@@ -73,8 +78,8 @@ for (const { path, data, headings, links } of pages) {
         .locator('.text > :is(p, ul, ol) a')
         .evaluateAll((els) => els.map((el) => ({ text: el.textContent, href: el.getAttribute('href') })));
       expect(rendered).toEqual(links);
-      // The Electrostatic player on the front page has headings of its own
-      await expect(page.locator('h3:not(.machine *)')).toHaveText(
+      // The player on the front page and the jukebox have headings of their own
+      await expect(page.locator('h3:not(.machine *, .jukebox *)')).toHaveText(
         (data.players ?? []).map(({ title }) => title)
       );
       if (data.color) {
@@ -345,24 +350,14 @@ for (const { path, data } of pages.filter(({ data }) => data.players?.length)) {
       await page.goto(path);
       await scrollThroughPlayers(page);
       const sources = await embeds(page).evaluateAll((els) => els.map((el) => (el as HTMLIFrameElement).src));
-      expect(sources).toHaveLength(players.length);
-      players.forEach(({ youtube, soundcloud }, i) => {
-        const url = new URL(sources[i]);
-        if (youtube) {
-          expect(url.href).toBe(`https://www.youtube.com/embed/${youtube}`);
-        } else {
-          expect(url.host).toBe('w.soundcloud.com');
-          expect(url.searchParams.get('url')).toBe(`https://api.soundcloud.com/playlists/${soundcloud}`);
-          expect(url.searchParams.get('auto_play')).toBe('false');
-        }
-      });
+      expect(sources).toEqual(players.map(({ youtube }) => `https://www.youtube.com/embed/${youtube}`));
     });
 
     // YouTube shows error 153 without a referrer. Hosting headers can remove it, so run this against previews too.
     test('are requested with the site as referrer', async ({ page, baseURL }) => {
       const referrers: (string | undefined)[] = [];
       page.on('request', (request) => {
-        if (/youtube\.com|soundcloud\.com/.test(request.url())) {
+        if (/youtube\.com/.test(request.url())) {
           referrers.push(request.headers().referer);
         }
       });
@@ -372,9 +367,119 @@ for (const { path, data } of pages.filter(({ data }) => data.players?.length)) {
     });
 
     test('below the window are not loaded up front', async ({ page }) => {
-      const requests = collectRequests(page, /youtube\.com|soundcloud\.com/);
+      const requests = collectRequests(page, /youtube\.com/);
       await page.goto(path, { waitUntil: 'networkidle' });
       expect(requests.length).toBeLessThanOrEqual(1);
+    });
+  });
+}
+
+for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
+  const albums = data.albums!;
+  const [first, second] = albums;
+  test.describe(`jukebox on ${path}`, () => {
+    const shelf = (page: Page) => page.getByRole('group', { name: 'Records' }).getByRole('button');
+    const tracks = (page: Page) => page.locator('.jukebox ol button:visible');
+    const current = (page: Page) => page.locator('.jukebox [aria-current]');
+    const position = (page: Page) =>
+      page.locator('.jukebox audio').evaluate((audio: HTMLAudioElement) => audio.currentTime);
+
+    test('shows every record with its tracks', async ({ page }) => {
+      await page.goto(path);
+      await expect(shelf(page)).toHaveCount(albums.length);
+      for (const [i, { title, type, year, tracks: songs }] of albums.entries()) {
+        await shelf(page).nth(i).click();
+        await expect(shelf(page).nth(i)).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.locator('.jukebox h3:visible')).toHaveText(title);
+        await expect(page.locator('.jukebox .about:visible')).toHaveText(`${type}, ${year}`);
+        await expect(tracks(page).locator('.name')).toHaveText(songs.map((song) => song.title));
+        await expect(tracks(page).locator('.length')).toHaveText(songs.map((song) => song.length));
+      }
+    });
+
+    test('has every track in both formats', async ({ page, request }) => {
+      await page.goto(path);
+      const files = await page
+        .locator('.jukebox ol button')
+        .evaluateAll((els) => els.map((el) => el.dataset.file!));
+      expect(files).toHaveLength(albums.flatMap((album) => album.tracks).length);
+      for (const file of files) {
+        for (const format of ['webm', 'mp3']) {
+          const response = await request.head(`${file}.${format}`);
+          expect(response.ok(), `${file}.${format}`).toBe(true);
+          expect(Number(response.headers()['content-length'])).toBeGreaterThan(100_000);
+        }
+      }
+    });
+
+    test('loads no music before it is played', async ({ page }) => {
+      const requests = collectRequests(page, /\/music\//);
+      await page.goto(path, { waitUntil: 'networkidle' });
+      expect(requests).toEqual([]);
+    });
+
+    test('plays, pauses and seeks a track', async ({ page }) => {
+      await page.goto(path);
+      const track = tracks(page).nth(1);
+      await track.click();
+      await expect(page.locator('.jukebox .song')).toHaveText(first.tracks[1].title);
+      await expect(current(page).locator('.name')).toHaveText(first.tracks[1].title);
+      await expect.poll(() => position(page)).toBeGreaterThan(0.3);
+
+      const seek = page.getByRole('slider', { name: 'Position in the track' });
+      await seek.fill('100');
+      await expect.poll(() => position(page)).toBeGreaterThan(100.2);
+      expect(await position(page)).toBeLessThan(115);
+
+      await page.locator('.jukebox').getByRole('button', { name: 'Pause' }).click();
+      const stopped = await position(page);
+      await page.waitForTimeout(300);
+      expect(await position(page)).toBe(stopped);
+      await page.locator('.jukebox').getByRole('button', { name: 'Play', exact: true }).click();
+      await expect.poll(() => position(page)).toBeGreaterThan(stopped);
+    });
+
+    test('goes on to the next track and stops at the end of the record', async ({ page }) => {
+      await page.goto(path);
+      const toEnd = () =>
+        page.locator('.jukebox audio').evaluate((audio: HTMLAudioElement) => {
+          audio.currentTime = audio.duration - 0.3;
+        });
+      await tracks(page).first().click();
+      await expect.poll(() => position(page)).toBeGreaterThan(0);
+      await toEnd();
+      await expect(current(page).locator('.name')).toHaveText(first.tracks[1].title);
+      await expect.poll(() => position(page)).toBeGreaterThan(0);
+
+      await tracks(page).last().click();
+      await expect.poll(() => position(page)).toBeGreaterThan(0);
+      await toEnd();
+      await expect(current(page).locator('.name')).toHaveText(first.tracks[0].title);
+      await expect(page.locator('.jukebox')).not.toHaveAttribute('data-playing');
+    });
+
+    test('keeps playing while another record is looked at', async ({ page }) => {
+      test.skip(!second, 'There is only one record');
+      await page.goto(path);
+      await tracks(page).first().click();
+      await expect.poll(() => position(page)).toBeGreaterThan(0);
+      await shelf(page).nth(1).click();
+      await expect(page.locator('.jukebox .from')).toHaveText(first.title);
+      await expect(page.locator('.jukebox')).toHaveAttribute('data-playing');
+      await tracks(page).first().click();
+      await expect(page.locator('.jukebox .from')).toHaveText(second.title);
+      await expect(current(page)).toHaveCount(1);
+    });
+
+    test('tells if a track does not load', async ({ page }) => {
+      await page.route(/\/music\//, (route) => route.abort());
+      await page.goto(path);
+      await tracks(page).first().click();
+      await expect(page.locator('.jukebox [role="alert"]')).toHaveText(/could not be loaded/);
+      await page.unroute(/\/music\//);
+      await page.locator('.jukebox').getByRole('button', { name: 'Play', exact: true }).click();
+      await expect.poll(() => position(page)).toBeGreaterThan(0);
+      await expect(page.locator('.jukebox [role="alert"]')).toBeEmpty();
     });
   });
 }
@@ -595,12 +700,9 @@ test.describe('layout', () => {
         );
         const players = data.players ?? [];
         expect(frames).toHaveLength(players.length);
-        players.forEach((player, i) => {
-          const expected = player.youtube
-            ? Math.min(frames[i].width * 0.5625, height)
-            : (player.height ?? 450);
-          expect(Math.abs(frames[i].height - expected)).toBeLessThanOrEqual(1);
-        });
+        for (const frame of frames) {
+          expect(Math.abs(frame.height - Math.min(frame.width * 0.5625, height))).toBeLessThanOrEqual(1);
+        }
       }
     });
   }

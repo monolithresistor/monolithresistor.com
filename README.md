@@ -7,7 +7,8 @@ The website of Monolith Resistor, built with [Astro](https://astro.build) and ho
 Every page is a Markdown file in `src/content/pages`. Changes go live when they are merged to `master`.
 
 - **Front page:** `index.md`. The text is below the second `---`. The settings above it hold the title and the large image.
-- **Albums and videos:** `albums.md` and `videos.md`. Add new ones to `players`.
+- **Albums:** `albums.md`. Add new ones to `albums`, and their music as told in [Jukebox](#jukebox).
+- **Videos:** `videos.md`. Add new ones to `players`.
 - **Gallery:** `gallery.md`. Put the photo in the `gallery` folder and add it to `gallery` in the file.
 - **New page:** add a file. For example, `gigs.md` becomes `/gigs/`.
 
@@ -26,12 +27,18 @@ hero: # large image at the top, instead of the title
   alt: What the image shows
   faces: [0.16, 0.5, 0.82] # where the faces are from left (0) to right (1): a phone shows them in turn
   player: true # adds the player of our tracks below the image
-players: # shown after the text
+albums: # records of the jukebox, shown after the text
+  - title: Exit Autumn
+    type: Album
+    year: 2011
+    cover: ./albums/exit-autumn.jpg # square; without it the sleeve shows the title
+    folder: exit-autumn # where the tracks are in public/music
+    tracks:
+      - title: Electrostatic
+        length: '3:48'
+players: # videos shown after the text
   - title: A video
     youtube: D946A6pNFP4 # the part after "v=" in the video's address
-  - title: An album
-    soundcloud: 1649567314 # playlist number from SoundCloud's embed code
-    height: 646 # in pixels
 gallery: # photos shown after the text
   - image: ./gallery/stage.jpg
     alt: What the photo shows
@@ -66,6 +73,15 @@ Use the Node version in `.node-version` (`fnm use`).
 | `npm run lint`      | ESLint                                                                   |
 | `npm run typecheck` | Checks types and content                                                 |
 | `npm run format`    | Formats the code                                                         |
+
+## Jukebox
+
+The albums page has the Monolith Jukebox (`src/components/Jukebox.astro`), which shows our records and plays them. The tracks of an album are in `public/music/<folder>`, named by their number in two formats: `01.webm` (Opus, 128 kbit/s) for nearly every browser, and `01.mp3` for old ones that cannot play it. The build stops if one is missing. Make them from the 16-bit WAV file with [FFmpeg](https://ffmpeg.org):
+
+```sh
+ffmpeg -i 01.wav -map_metadata -1 -c:a libopus -b:a 128k -cues_to_front 1 01.webm
+ffmpeg -i 01.wav -map_metadata -1 -c:a libmp3lame -q:a 3 01.mp3
+```
 
 ## Player
 

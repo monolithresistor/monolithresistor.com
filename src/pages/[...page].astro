@@ -6,6 +6,7 @@ import ContactForm from '../components/ContactForm.astro';
 import Gallery from '../components/Gallery.astro';
 import Hero from '../components/Hero.astro';
 import Player from '../components/Player.astro';
+import Jukebox from '../components/Jukebox.astro';
 import Layout from '../layouts/Layout.astro';
 
 export async function getStaticPaths() {
@@ -17,7 +18,7 @@ export async function getStaticPaths() {
 }
 
 const { page } = Astro.props;
-const { title, description, color, hero, players, gallery, contactForm, hidden } = page.data;
+const { title, description, color, hero, albums, players, gallery, contactForm, hidden } = page.data;
 const { Content } = await render(page);
 ---
 
@@ -29,6 +30,7 @@ const { Content } = await render(page);
     {contactForm && <ContactForm />}
   </div>
   {gallery.length > 0 && <Gallery photos={gallery} />}
+  {albums.length > 0 && <Jukebox albums={albums} />}
   {players.map((player) => (
     <Player {...player} />
   ))}

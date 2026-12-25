@@ -3,35 +3,17 @@ import type { CollectionEntry } from 'astro:content';
 
 type Props = CollectionEntry<'pages'>['data']['players'][number];
 
-const player = Astro.props;
-const isVideo = 'youtube' in player;
-
-const soundcloudUrl = (playlist: number) => {
-  const url = new URL('https://w.soundcloud.com/player/');
-  url.search = new URLSearchParams({
-    url: `https://api.soundcloud.com/playlists/${playlist}`,
-    auto_play: 'false',
-    hide_related: 'true',
-    show_comments: 'true',
-    show_user: 'true',
-    show_reposts: 'false',
-    visual: 'false',
-  }).toString();
-  return url.href;
-};
-
-const src = isVideo ? `https://www.youtube.com/embed/${player.youtube}` : soundcloudUrl(player.soundcloud);
+const { title, youtube } = Astro.props;
 ---
 
-<section class={isVideo ? 'video' : 'wrapper'}>
+<section>
   <h3>
-    <span>{player.title}</span>
+    <span>{title}</span>
   </h3>
   {/* YouTube refuses to play (error 153) without a referrer */}
   <iframe
-    data-src={src}
-    title={player.title}
-    height={isVideo ? undefined : player.height}
+    data-src={`https://www.youtube.com/embed/${youtube}`}
+    title={title}
     referrerpolicy="strict-origin-when-cross-origin"
     allow="fullscreen; encrypted-media; picture-in-picture"
   ></iframe>
@@ -57,6 +39,7 @@ const src = isVideo ? `https://www.youtube.com/embed/${player.youtube}` : soundc
 <style>
   section {
     margin-top: 3rem;
+    padding: 0 var(--padding) 0 var(--padding-left);
   }
 
   h3 {
@@ -77,25 +60,13 @@ const src = isVideo ? `https://www.youtube.com/embed/${player.youtube}` : soundc
     background-color: var(--white);
   }
 
+  /* 16:9, but never taller than the window. */
   iframe {
     display: block;
     width: 100%;
     border: 0;
-  }
-
-  .video {
-    padding: 0 var(--padding) 0 var(--padding-left);
-  }
-
-  /* 16:9, but never taller than the window. */
-  .video iframe {
     aspect-ratio: 16 / 9;
     max-height: 100vh;
     background-color: #111;
-  }
-
-  /* SoundCloud's player is always white, so show its negative */
-  .wrapper iframe {
-    filter: invert(1) grayscale(1) contrast(1.15);
   }
 </style>

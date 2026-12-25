@@ -1,0 +1,657 @@
+---
+// Shows the band's records and plays them. The music is in public/music, see README.md.
+import { existsSync } from 'node:fs';
+import { Image } from 'astro:assets';
+import type { CollectionEntry } from 'astro:content';
+
+interface Props {
+  albums: CollectionEntry<'pages'>['data']['albums'];
+}
+
+const FORMATS = ['webm', 'mp3'];
+
+const albums = Astro.props.albums.map((album) => ({
+  ...album,
+  about: `${album.type}, ${album.year}`,
+  tracks: album.tracks.map(({ title, length }, index) => {
+    const number = String(index + 1).padStart(2, '0');
+    const file = `/music/${album.folder}/${number}`;
+    for (const format of FORMATS) {
+      if (!existsSync(`public${file}.${format}`)) {
+        throw new Error(`"${title}" of ${album.title} needs the file public${file}.${format}`);
+      }
+    }
+    const [minutes, seconds] = length.split(':').map(Number);
+    return { title, length, number, file, seconds: minutes * 60 + seconds };
+  }),
+}));
+const [first] = albums;
+---
+
+<section class="jukebox wrapper" aria-labelledby="jukebox-title">
+  <h2 id="jukebox-title" class="visually-hidden">
+    Monolith Jukebox
+  </h2>
+  <div class="box">
+    <div class="transport">
+      <button class="key play" type="button" aria-label="Play">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <button class="key" type="button" data-skip="-1" aria-label="Previous track">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <button class="key" type="button" data-skip="1" aria-label="Next track">
+        <span class="icon" aria-hidden="true"></span>
+      </button>
+      <div class="now" aria-live="polite">
+        <span class="song">{first.tracks[0].title}</span>
+        <span class="from">{first.title}</span>
+      </div>
+      <input
+        class="seek"
+        type="range"
+        aria-label="Position in the track"
+        min="0"
+        max={first.tracks[0].seconds}
+        step="1"
+        value="0"
+      />
+      <span class="time">
+        <span class="elapsed">0:00</span>/<span class="total">{first.tracks[0].length}</span>
+      </span>
+    </div>
+    <p class="error" role="alert"></p>
+
+    <div class="shelf" role="group" aria-label="Records">
+      {albums.map(({ title, about, cover }, index) => (
+        <button type="button" aria-pressed={index === 0 ? 'true' : 'false'}>
+          <span class="cover">
+            {cover ? (
+              <Image src={cover} alt="" widths={[160, 320]} sizes="(min-width: 62em) 160px, 25vw" />
+            ) : (
+              <span class="blank" aria-hidden="true">
+                {title}
+              </span>
+            )}
+          </span>
+          <span class="name">{title}</span>
+          <span class="visually-hidden">{about}</span>
+        </button>
+      ))}
+    </div>
+
+    {albums.map(({ title, about, cover, tracks }, index) => (
+      <article class="album" data-title={title} hidden={index > 0}>
+        <div class="sleeve">
+          <div class="disc" aria-hidden="true" />
+          <div class="cover">
+            {cover ? (
+              <Image
+                src={cover}
+                alt={`Cover of ${title}`}
+                widths={[320, 480, 800, 1200]}
+                sizes="(min-width: 62em) 30vw, 80vw"
+                loading={index === 0 ? 'eager' : 'lazy'}
+              />
+            ) : (
+              <span class="blank" aria-hidden="true">
+                {title}
+              </span>
+            )}
+          </div>
+        </div>
+        <div class="list">
+          <h3>{title}</h3>
+          <p class="about">{about}</p>
+          <ol>
+            {tracks.map((track) => (
+              <li>
+                <button type="button" data-file={track.file} data-seconds={track.seconds}>
+                  <span class="number" aria-hidden="true">
+                    {track.number}
+                  </span>
+                  <span class="name">{track.title}</span>
+                  <span class="length">{track.length}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </article>
+    ))}
+    <p class="version">MONOLITH JUKEBOX V1.0</p>
+  </div>
+  <audio preload="none"></audio>
+</section>
+
+<script>
+  const jukebox = document.querySelector<HTMLElement>('.jukebox');
+
+  if (jukebox) {
+    const find = <T extends HTMLElement>(selector: string) => jukebox.querySelector<T>(selector)!;
+    const audio = find<HTMLAudioElement>('audio');
+    const play = find<HTMLButtonElement>('.play');
+    const seek = find<HTMLInputElement>('.seek');
+    const error = find('.error');
+    const records = [...jukebox.querySelectorAll<HTMLButtonElement>('.shelf button')];
+    const albums = [...jukebox.querySelectorAll<HTMLElement>('.album')].map((element) => ({
+      element,
+      title: element.dataset.title!,
+      tracks: [...element.querySelectorAll<HTMLButtonElement>('ol button')],
+    }));
+    const format = audio.canPlayType('audio/webm; codecs="opus"') ? 'webm' : 'mp3';
+
+    /** The record and the track on the turntable, which can differ from the record that is shown */
+    let album = albums[0];
+    let track = album.tracks[0];
+    let dragging = false;
+
+    const nameOf = (button: HTMLElement) => button.querySelector('.name')!.textContent!.trim();
+    const clock = (seconds: number) =>
+      `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+    const showTime = (seconds: number) => {
+      const length = Number(track.dataset.seconds);
+      const at = Math.min(seconds, length);
+      seek.value = String(at);
+      seek.style.setProperty('--at', `${(at / length) * 100}%`);
+      seek.setAttribute('aria-valuetext', `${clock(at)} of ${clock(length)}`);
+      find('.elapsed').textContent = clock(at);
+    };
+
+    const showState = () => {
+      const playing = !audio.paused;
+      jukebox.toggleAttribute('data-playing', playing);
+      play.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+      for (const { element, tracks } of albums) {
+        element.toggleAttribute('data-on', tracks.includes(track));
+        for (const button of tracks) {
+          if (button === track) {
+            button.setAttribute('aria-current', 'true');
+          } else {
+            button.removeAttribute('aria-current');
+          }
+        }
+      }
+    };
+
+    /** Puts a track on the turntable without playing it */
+    const load = (next: HTMLButtonElement) => {
+      track = next;
+      album = albums.find(({ tracks }) => tracks.includes(next))!;
+      error.textContent = '';
+      audio.src = `${next.dataset.file}.${format}`;
+      seek.max = next.dataset.seconds!;
+      find('.song').textContent = nameOf(next);
+      find('.from').textContent = album.title;
+      find('.total').textContent = clock(Number(next.dataset.seconds));
+      showTime(0);
+      showState();
+      if ('mediaSession' in navigator) {
+        const cover = album.element.querySelector('img');
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: nameOf(next),
+          artist: 'Monolith Resistor',
+          album: album.title,
+          artwork: cover ? [{ src: cover.currentSrc || cover.src }] : [],
+        });
+      }
+    };
+
+    const start = () => {
+      if (audio.error) {
+        load(track);
+      }
+      // Rejects if another track is chosen before this one has loaded. A file that fails gives an error event.
+      audio.play().catch(() => {});
+    };
+
+    const skip = (by: number) => {
+      const wasPlaying = !audio.paused;
+      const { tracks } = album;
+      // As on a CD player, the first press goes back to the beginning of the track
+      const step = by < 0 && audio.currentTime > 3 ? 0 : by;
+      load(tracks[(tracks.indexOf(track) + step + tracks.length) % tracks.length]);
+      if (wasPlaying) {
+        start();
+      }
+    };
+
+    records.forEach((record, index) =>
+      record.addEventListener('click', () => {
+        records.forEach((other) => other.setAttribute('aria-pressed', String(other === record)));
+        albums.forEach(({ element }, other) => (element.hidden = other !== index));
+        // The play button plays the record that was chosen, unless another one is already on
+        if (audio.paused && audio.currentTime === 0) {
+          load(albums[index].tracks[0]);
+        }
+      })
+    );
+
+    for (const button of albums.flatMap(({ tracks }) => tracks)) {
+      button.addEventListener('click', () => {
+        if (button === track && !audio.paused) {
+          audio.pause();
+          return;
+        }
+        if (button !== track) {
+          load(button);
+        }
+        start();
+      });
+    }
+
+    play.addEventListener('click', () => (audio.paused ? start() : audio.pause()));
+    for (const button of jukebox.querySelectorAll<HTMLButtonElement>('[data-skip]')) {
+      button.addEventListener('click', () => skip(Number(button.dataset.skip)));
+    }
+
+    // The music moves when the handle is let go, not at every pixel on the way
+    seek.addEventListener('input', () => {
+      dragging = true;
+      showTime(Number(seek.value));
+    });
+    seek.addEventListener('change', () => {
+      dragging = false;
+      audio.currentTime = Number(seek.value);
+    });
+
+    audio.addEventListener('timeupdate', () => {
+      if (!dragging) {
+        showTime(audio.currentTime);
+      }
+    });
+    audio.addEventListener('play', showState);
+    audio.addEventListener('pause', showState);
+    audio.addEventListener('waiting', () => jukebox.setAttribute('data-loading', ''));
+    for (const type of ['playing', 'pause', 'error', 'emptied']) {
+      audio.addEventListener(type, () => jukebox.removeAttribute('data-loading'));
+    }
+    audio.addEventListener('error', () => {
+      audio.pause();
+      error.textContent = 'This track could not be loaded. Check your connection and press play.';
+      showState();
+    });
+    // The record plays to its end and then waits at its first track
+    audio.addEventListener('ended', () => {
+      const next = album.tracks[album.tracks.indexOf(track) + 1];
+      load(next ?? album.tracks[0]);
+      if (next) {
+        start();
+      }
+    });
+
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.setActionHandler('play', start);
+      navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+      navigator.mediaSession.setActionHandler('previoustrack', () => skip(-1));
+      navigator.mediaSession.setActionHandler('nexttrack', () => skip(1));
+      navigator.mediaSession.setActionHandler('seekto', ({ seekTime }) => {
+        audio.currentTime = seekTime ?? 0;
+      });
+    }
+
+    load(track);
+  }
+</script>
+
+<style>
+  .jukebox {
+    --accent: #3fae4b;
+    --green: #00ff41;
+    --dim: #8a8a86;
+    --tall: 2.6rem;
+
+    line-height: 1;
+  }
+
+  @supports (color: oklch(from red l c h)) {
+    .jukebox {
+      /* The colour of the page, as bright as a lamp */
+      --accent: oklch(from var(--menu-color, #123a16) 0.64 0.2 h);
+    }
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  button {
+    padding: 0;
+    border: 0;
+    color: inherit;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .box {
+    position: relative;
+    padding: 0.5rem 0.5rem 1.2rem;
+    border: 3px solid var(--green);
+  }
+
+  /* The name sits on the bottom line of the box, as that of the player on the front page */
+  .version {
+    position: absolute;
+    right: 0.8rem;
+    bottom: 0;
+    margin: 0;
+    padding: 0 0.4rem;
+    color: var(--green);
+    background: var(--black);
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    transform: translateY(50%);
+  }
+
+  .transport {
+    display: grid;
+    grid-template-columns: repeat(3, var(--tall)) minmax(0, 1fr);
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  .key {
+    display: grid;
+    place-items: center;
+    width: var(--tall);
+    height: var(--tall);
+    border: 3px solid var(--white);
+  }
+
+  .key:hover {
+    border-color: var(--accent);
+  }
+
+  .play {
+    color: var(--black);
+    background: var(--white);
+  }
+
+  .play:hover,
+  [data-playing] .play {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+
+  .icon {
+    width: 1.2rem;
+    height: 1.2rem;
+    background: currentColor;
+    clip-path: polygon(15% 0, 100% 50%, 15% 100%);
+  }
+
+  [data-playing] .play .icon {
+    clip-path: polygon(10% 0, 40% 0, 40% 100%, 60% 100%, 60% 0, 90% 0, 90% 100%, 10% 100%);
+  }
+
+  [data-skip] .icon {
+    width: 1rem;
+    height: 1rem;
+    clip-path: polygon(0 0, 75% 45%, 75% 0, 100% 0, 100% 100%, 75% 100%, 75% 55%, 0 100%);
+  }
+
+  [data-skip='-1'] .icon {
+    transform: scaleX(-1);
+  }
+
+  .now {
+    display: grid;
+    gap: 0.1rem;
+    padding-left: 0.3rem;
+  }
+
+  .now > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .song {
+    font-family: var(--font-heading);
+    font-size: 1.6rem;
+    line-height: 1;
+    text-transform: uppercase;
+  }
+
+  .from {
+    color: var(--dim);
+  }
+
+  .seek {
+    --at: 0%;
+
+    grid-column: 1 / -1;
+    width: 100%;
+    height: 1.6rem;
+    margin: 0;
+    background: linear-gradient(to right, var(--accent) var(--at), #333 var(--at)) center / 100% 0.5rem
+      no-repeat;
+    cursor: pointer;
+    appearance: none;
+  }
+
+  .seek::-webkit-slider-thumb {
+    width: 0.7rem;
+    height: 1.4rem;
+    border: 0;
+    border-radius: 0;
+    background: var(--white);
+    appearance: none;
+  }
+
+  .seek::-moz-range-thumb {
+    width: 0.7rem;
+    height: 1.4rem;
+    border: 0;
+    border-radius: 0;
+    background: var(--white);
+  }
+
+  .time {
+    grid-column: 1 / -1;
+    color: var(--green);
+    font-size: 1.2rem;
+    text-align: right;
+  }
+
+  .error {
+    margin: 0.5rem 0 0;
+  }
+
+  .error:empty {
+    display: none;
+  }
+
+  .shelf {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.6rem;
+    max-width: 34rem;
+    margin: 1rem 0 1.5rem;
+  }
+
+  .shelf button {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    text-align: left;
+  }
+
+  .shelf .cover {
+    border: 3px solid transparent;
+    opacity: 0.55;
+  }
+
+  .shelf button:hover .cover,
+  .shelf [aria-pressed='true'] .cover {
+    opacity: 1;
+  }
+
+  .shelf [aria-pressed='true'] .cover {
+    border-color: var(--accent);
+  }
+
+  .shelf .name {
+    font-size: 0.85rem;
+  }
+
+  .cover {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    container-type: inline-size;
+  }
+
+  .cover img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* The sleeve of a record that has no cover image */
+  .blank {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    padding: 4cqi;
+    color: var(--white);
+    background: repeating-linear-gradient(0deg, #0a2a4a 0 4cqi, #0d3a5f 4cqi 8cqi);
+    font-family: var(--font-heading);
+    font-size: 21cqi;
+    text-align: center;
+    text-transform: uppercase;
+  }
+
+  .album {
+    display: grid;
+    gap: 1.2rem;
+  }
+
+  /* The record looks out of its sleeve on the right */
+  .sleeve {
+    position: relative;
+    width: 84%;
+    max-width: 26rem;
+  }
+
+  .sleeve .cover {
+    box-shadow: 0 0 0 2px var(--black);
+  }
+
+  .disc {
+    position: absolute;
+    inset: 2% -16% 2% auto;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle, var(--black) 0 2%, var(--accent) 2.5% 17%, transparent 17.5%),
+      conic-gradient(
+        transparent 0 8%,
+        rgb(255 255 255 / 40%) 12%,
+        transparent 17% 58%,
+        rgb(255 255 255 / 40%) 62%,
+        transparent 67%
+      ),
+      repeating-radial-gradient(circle, #1a1a1a 0 1.5%, #444 2% 2.4%);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .disc {
+      /* 33⅓ rounds a minute */
+      animation: spin 1.8s linear infinite paused;
+    }
+
+    [data-playing]:not([data-loading]) [data-on] .disc {
+      animation-play-state: running;
+    }
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+
+  h3 {
+    margin: 0;
+    font-size: clamp(32px, 5cqi, 56px);
+  }
+
+  .about {
+    margin: 0.3rem 0 0.8rem;
+    color: var(--dim);
+  }
+
+  ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    border-top: 1px solid #333;
+  }
+
+  li button {
+    display: grid;
+    grid-template-columns: 1.6rem minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.5rem 0.4rem;
+    text-align: left;
+  }
+
+  li button:hover {
+    background: #222;
+  }
+
+  li button[aria-current] {
+    color: var(--green);
+  }
+
+  [data-playing] li button[aria-current] {
+    color: var(--black);
+    background: var(--accent);
+  }
+
+  li button:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .number,
+  .length {
+    opacity: 0.65;
+  }
+
+  [aria-current] :is(.number, .length) {
+    opacity: 1;
+  }
+
+  @container (min-width: 44rem) {
+    .transport {
+      grid-template-columns: repeat(3, var(--tall)) minmax(8rem, 2fr) 3fr auto;
+    }
+
+    .seek,
+    .time {
+      grid-column: auto;
+    }
+
+    .time {
+      min-width: 6em;
+    }
+  }
+
+  @container (min-width: 28rem) {
+    .album {
+      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+      gap: 1.5rem;
+      align-items: start;
+    }
+  }
+</style>
