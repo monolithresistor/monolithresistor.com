@@ -637,7 +637,7 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
       expect(await position(page)).toBeLessThan(half + 10);
     });
 
-    test('has a cue point and sync', async ({ page }) => {
+    test('has a cue point, sync and a tempo fader', async ({ page }) => {
       await page.goto(path);
       const cue = deck(page).getByRole('button', { name: 'Cue' });
       await tracks(page).first().click();
@@ -665,8 +665,20 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
       await sync.click();
       await expect(sync).toHaveAttribute('aria-pressed', 'true');
       const rate = () => sound(page, 'B').evaluate((audio: HTMLAudioElement) => audio.playbackRate);
+      const tempo = (side: string) => deck(page, side).getByRole('slider', { name: 'Tempo' });
       expect(await rate()).toBeCloseTo(first.tracks[near].bpm! / first.tracks[near + 1].bpm!, 3);
       await expect(screen(page, 'B').locator('.bpm')).toHaveText(`${first.tracks[near].bpm!.toFixed(1)} BPM`);
+
+      // A synced side follows the fader of the other one, until its own fader is moved
+      await tempo('A').fill('2');
+      await sound(page).evaluate((audio: HTMLAudioElement) => audio.play());
+      const matched = (first.tracks[near].bpm! * 1.02) / first.tracks[near + 1].bpm!;
+      await expect.poll(rate).toBeCloseTo(matched, 2);
+      await tempo('B').fill('5');
+      await expect(sync).toHaveAttribute('aria-pressed', 'false');
+      expect(await rate()).toBeCloseTo(1.05, 4);
+      await deck(page, 'B').getByRole('button', { name: 'Reset the tempo' }).click();
+      expect(await rate()).toBe(1);
     });
 
     test('tells if a track does not load', async ({ page }) => {

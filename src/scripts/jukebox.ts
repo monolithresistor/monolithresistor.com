@@ -5,7 +5,7 @@
 
 type Side = 'A' | 'B';
 
-/** How much the tempo can be changed to match the other side, in percent */
+/** How much the tempo can be changed, in percent */
 const RANGE = 16;
 const MIX_SECONDS = 8;
 const LEVELS_PER_SECOND = 20;
@@ -72,7 +72,7 @@ class Deck {
   synced = false;
   /** Change of the tempo in percent */
   percent = 0;
-  /** Goes back to its own tempo little by little, after a mix or when sync is turned off */
+  /** Goes back to its own tempo little by little after a mix */
   gliding = false;
   /** Where the cue button takes the track, in seconds */
   cue = 0;
@@ -88,6 +88,7 @@ class Deck {
   output: GainNode | undefined;
 
   readonly seek: HTMLInputElement;
+  readonly tempo: HTMLInputElement;
   readonly play: HTMLButtonElement;
   readonly sync: HTMLButtonElement;
   private readonly screen: HTMLElement;
@@ -113,6 +114,7 @@ class Deck {
     this.audio = this.panel.querySelector('audio')!;
     this.canvas = this.screen.querySelector('canvas')!;
     this.seek = this.screen.querySelector('.seek')!;
+    this.tempo = this.panel.querySelector('.tempo input')!;
     this.play = this.panel.querySelector('.play')!;
     this.sync = this.panel.querySelector('.sync')!;
     // The pitch changes with the tempo, as on a turntable
@@ -162,6 +164,9 @@ class Deck {
       }
       this.moveTo(this.cue);
     });
+
+    this.tempo.addEventListener('input', () => this.setTempo(Number(this.tempo.value)));
+    this.panel.querySelector('.percent')!.addEventListener('click', () => this.setTempo(0));
 
     // The moving waveform is pulled by hand, as a record is
     const secondsPerPixel = () => (ZOOM_SECONDS * this.rate) / zoom.clientWidth;
@@ -238,8 +243,23 @@ class Deck {
     this.showTime(seconds);
   }
 
+  /** The listener sets the tempo, so it no longer follows the other side */
+  private setTempo(percent: number) {
+    this.synced = false;
+    this.gliding = false;
+    this.showRate(percent);
+    this.showTime(this.audio.currentTime);
+    this.panel.dispatchEvent(new Event('tempo', { bubbles: true }));
+  }
+
   showRate(percent: number) {
     this.percent = percent;
+    this.tempo.value = String(percent);
+    // Not -0.0%
+    const shown = (Math.round(percent * 10) / 10 || 0).toFixed(1);
+    const text = `${percent > 0 && shown !== '0.0' ? '+' : ''}${shown}%`;
+    this.panel.querySelector('.percent')!.textContent = text;
+    this.tempo.setAttribute('aria-valuetext', text);
     const bpm = this.track?.bpm;
     this.audio.defaultPlaybackRate = this.audio.playbackRate = 1 + percent / 100;
     const now = bpm && bpm * (1 + percent / 100);
@@ -583,8 +603,6 @@ export const jukebox = (root: HTMLElement) => {
       other(deck).synced = false;
       deck.gliding = false;
       deck.showRate(matching(deck)!);
-    } else {
-      deck.gliding = deck.percent !== 0;
     }
     showState();
   };
@@ -867,6 +885,8 @@ export const jukebox = (root: HTMLElement) => {
       showState();
     });
   }
+
+  root.addEventListener('tempo', showState);
 
   if ('mediaSession' in navigator) {
     const { mediaSession } = navigator;
