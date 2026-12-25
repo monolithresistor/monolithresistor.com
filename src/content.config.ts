@@ -1,4 +1,4 @@
-import { defineCollection } from 'astro:content';
+import { defineCollection, type SchemaContext } from 'astro:content';
 import { glob } from 'astro/loaders';
 import { z } from 'astro/zod';
 
@@ -8,12 +8,29 @@ const youtube = z.strictObject({
   youtube: z.string().regex(/^[\w-]{11}$/, 'Use the 11-character id of the video, not the whole address'),
 });
 
-const soundcloud = z.strictObject({
-  title: z.string(),
-  /** Playlist number from SoundCloud's embed code */
-  soundcloud: z.number(),
-  height: z.number().default(450),
-});
+const album = (image: SchemaContext['image']) =>
+  z.strictObject({
+    title: z.string(),
+    /** Such as Album or Live EP */
+    type: z.string(),
+    year: z.number(),
+    /** Square. Without it the sleeve shows the title. */
+    cover: image().optional(),
+    /** Folder of the tracks in public/music. They are named by their number: 01.webm, 01.mp3, 01.vu and 01.wave. */
+    folder: z.string().regex(/^[a-z0-9-]+$/, 'Use only small letters, numbers and hyphens'),
+    tracks: z
+      .array(
+        z.strictObject({
+          title: z.string(),
+          length: z.string().regex(/^\d+:[0-5]\d$/, "Use minutes and seconds in quotes, like '5:35'"),
+          /** Tempo, with decimals so that two tracks stay together when they are mixed */
+          bpm: z.number().optional(),
+          /** Where the first beat is, in seconds: the place of the beats when tracks are mixed */
+          beat: z.number().optional(),
+        })
+      )
+      .min(1),
+  });
 
 const pages = defineCollection({
   loader: glob({ base: './src/content/pages', pattern: '**/*.md' }),
@@ -48,8 +65,10 @@ const pages = defineCollection({
           player: z.boolean().default(false),
         })
         .optional(),
-      /** Music and video players after the text */
-      players: z.array(z.union([youtube, soundcloud])).default([]),
+      /** Records of the Monolith Jukebox, which is after the text */
+      albums: z.array(album(image)).default([]),
+      /** Videos after the text */
+      players: z.array(youtube).default([]),
       /** Photos after the text */
       gallery: z
         .array(z.strictObject({ image: image(), alt: z.string(), large: z.boolean().default(false) }))
