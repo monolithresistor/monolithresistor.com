@@ -607,6 +607,31 @@ test.describe('Player', () => {
     });
   }
 
+  test('seven knobs of a drum machine are on one row, and their names do not touch', async ({ page }) => {
+    const machine = page.locator('.machine');
+    await machine.getByRole('combobox', { name: 'Track' }).click();
+    await machine.getByRole('option', { name: 'Last Barrel' }).click();
+    await machine.getByRole('button', { name: 'Mixer', exact: true }).click();
+    const knobs = machine.locator('[data-deck="lastbarrel"] [data-track="drums"] .mix .knob');
+    await expect(knobs).toHaveCount(7);
+    for (const width of [320, 390, 940, 1360, 1500, 1650, 1880]) {
+      await page.setViewportSize({ width, height: 900 });
+      const { rows, gap } = await knobs.evaluateAll((all) => {
+        const names = all.map((knob) => {
+          const range = document.createRange();
+          range.selectNodeContents(knob.lastElementChild!);
+          return range.getBoundingClientRect();
+        });
+        return {
+          rows: new Set(all.map((knob) => Math.round(knob.getBoundingClientRect().top))).size,
+          gap: Math.min(...names.slice(1).map((name, index) => name.left - names[index].right)),
+        };
+      });
+      expect(rows, `rows at ${width} px`).toBe(1);
+      expect(gap, `room between the names at ${width} px`).toBeGreaterThan(1);
+    }
+  });
+
   test('every sound of the JP-8000 can be chosen with the mouse', async ({ page }) => {
     await page.setViewportSize({ width: 1400, height: 900 });
     const machine = page.locator('.machine');

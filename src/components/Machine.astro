@@ -1518,8 +1518,8 @@ const decks = songs.map((song) => {
 
   /*
    * The mixer of a machine is the bottom of its panel, in black on white. Its knobs are a little
-   * smaller than those of the sound: six of them fit beside the level meter, which is as many as
-   * the drum machine with the most sounds has.
+   * smaller than those of the sound: six of them fit beside the level meter. A drum machine with
+   * seven sounds has still smaller ones.
    */
   .unit {
     display: flex;
@@ -1556,6 +1556,31 @@ const decks = songs.map((song) => {
   .mix .dial::after {
     inset: -6px;
     background: repeating-conic-gradient(from -136.5deg, var(--black) 0 3deg, transparent 3deg 27deg);
+  }
+
+  /*
+   * Seven knobs on one row, as the drum machine of Last Barrel has. The letters follow the width of
+   * the panel, and a name of two words goes on two lines where it does not fit on one.
+   */
+  .mix:has(.knob:nth-of-type(7)) {
+    container-type: inline-size;
+    grid-template-columns: auto repeat(7, minmax(0, 1fr));
+  }
+
+  .mix:has(.knob:nth-of-type(7)) .knob {
+    align-content: start;
+    font-size: clamp(0.55rem, 3.5cqi, 0.65rem);
+    line-height: 1;
+    white-space: normal;
+  }
+
+  .mix:has(.knob:nth-of-type(7)) .dial {
+    width: min(1.6rem, 100% - 10px);
+    margin: 5px;
+  }
+
+  .mix:has(.knob:nth-of-type(7)) .dial::after {
+    inset: -5px;
   }
 
   /* Ten lamps from green through yellow to red, lit as far up as the machine is loud */
