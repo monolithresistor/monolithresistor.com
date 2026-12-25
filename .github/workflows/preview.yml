@@ -1,0 +1,63 @@
+name: Preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+# One at a time for each pull request, so that a closed one is removed after its last push
+concurrency:
+  group: preview-${{ github.event.number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  preview:
+    name: Preview of the pull request
+    # Pull requests from forks do not get the token
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PR: ${{ github.event.number }}
+    steps:
+      # The branch itself is gone if it was deleted at the merge, but not its commit
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.action == 'closed' && github.event.pull_request.base.ref || '' }}
+          sparse-checkout: ${{ github.event.action == 'closed' && 'scripts' || '' }}
+      - uses: actions/setup-node@v7
+        if: github.event.action != 'closed'
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+        if: github.event.action != 'closed'
+      - run: npm run build
+        if: github.event.action != 'closed'
+        env:
+          BASE_PATH: /pr-${{ github.event.number }}/
+
+      - name: Update the previews
+        env:
+          PREVIEW_PUBLISH_TOKEN: ${{ secrets.PREVIEW_PUBLISH_TOKEN }}
+          CLOSED: ${{ github.event.action == 'closed' }}
+        run: |
+          repo="https://x-access-token:$PREVIEW_PUBLISH_TOKEN@github.com/monolithresistor/previews.monolithresistor.com.git"
+          if [ "$CLOSED" = true ]; then
+            bash scripts/preview.sh "$repo" "pr-$PR"
+          else
+            bash scripts/preview.sh "$repo" "pr-$PR" dist
+          fi
+
+      - name: Comment the address of the preview
+        if: github.event.action != 'closed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh pr comment "$PR" --edit-last --create-if-none --body "Preview: https://previews.monolithresistor.com/pr-$PR/
+
+          It updates on every push, a few minutes after the \`Preview of the pull request\` check has passed."
