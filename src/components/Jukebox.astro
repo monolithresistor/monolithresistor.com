@@ -13,7 +13,7 @@ const FORMATS = ['webm', 'mp3', 'vu'];
 const albums = Astro.props.albums.map((album) => ({
   ...album,
   about: `${album.type}, ${album.year}`,
-  tracks: album.tracks.map(({ title, length, bpm }, index) => {
+  tracks: album.tracks.map(({ title, length, bpm, beat }, index) => {
     const number = String(index + 1).padStart(2, '0');
     const file = `/music/${album.folder}/${number}`;
     for (const format of FORMATS) {
@@ -22,10 +22,13 @@ const albums = Astro.props.albums.map((album) => ({
       }
     }
     const [minutes, seconds] = length.split(':').map(Number);
-    return { title, length, bpm, number, file, seconds: minutes * 60 + seconds };
+    return { title, length, bpm, beat, number, file, seconds: minutes * 60 + seconds };
   }),
 }));
+/** What each deck has at first. The script loads what comes next. */
 const [first] = albums;
+const SIDES = ['A', 'B'];
+const EQUALIZER = ['High', 'Mid', 'Low'];
 
 /** Where the needle of a VU meter points, in degrees from straight up. The scale is that of the voltage. */
 const angleOf = (vu: number) => -45 + 90 * 10 ** ((vu - 3) / 20);
@@ -43,60 +46,80 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
     Monolith Jukebox
   </h2>
   <div class="box">
-    <div class="screen">
-      <div class="now" aria-live="polite">
-        <span class="song">{first.tracks[0].title}</span>
-        <span class="from">{first.title}</span>
-      </div>
-      <div class="readout">
-        <span class="bpm">{first.tracks[0].bpm ?? '---'} BPM</span>
-        <span class="time">
-          <span class="elapsed">0:00</span>/<span class="total">{first.tracks[0].length}</span>
-        </span>
-      </div>
-      <div class="wave">
-        <canvas aria-hidden="true"></canvas>
-        <input
-          class="seek"
-          type="range"
-          aria-label="Position in the track"
-          min="0"
-          max={first.tracks[0].seconds}
-          step="1"
-          value="0"
-        />
-      </div>
+    <div class="screens">
+      {SIDES.map((side) => (
+        <div class="screen" data-side={side}>
+          <span class="side" aria-hidden="true">
+            {side}
+          </span>
+          <div class="now">
+            <span class="song">{first.tracks[0].title}</span>
+            <span class="line">
+              <span class="status" aria-live="polite" />
+              <span class="from">{first.title}</span>
+            </span>
+          </div>
+          <div class="readout">
+            <span class="bpm">--- BPM</span>
+            <span class="time">
+              <span class="elapsed">0:00</span>/<span class="total">{first.tracks[0].length}</span>
+            </span>
+          </div>
+          <div class="wave">
+            <canvas aria-hidden="true" />
+            <input
+              class="seek"
+              type="range"
+              aria-label={`Position in track ${side}`}
+              min="0"
+              max={first.tracks[0].seconds}
+              step="1"
+              value="0"
+            />
+          </div>
+        </div>
+      ))}
     </div>
 
-    <div class="deck">
-      <div class="keys">
-        <button class="key" type="button" data-skip="-1" aria-label="Previous track">
-          <span class="icon" aria-hidden="true"></span>
-        </button>
-        <button class="key" type="button" data-skip="1" aria-label="Next track">
-          <span class="icon" aria-hidden="true"></span>
-        </button>
-        <button class="round cue" type="button">
-          Cue
-        </button>
-        <button class="round play" type="button" aria-label="Play">
-          <span class="icon" aria-hidden="true"></span>
-        </button>
-      </div>
-      {/* Turned to move a little, as a record is by hand. The waveform does the same with a keyboard. */}
-      <div class="jog" aria-hidden="true">
-        <div class="platter">
-          <span class="label"></span>
+    <div class="controller">
+      {SIDES.map((side) => (
+        <div class="deck" data-side={side} role="group" aria-label={`Deck ${side}`}>
+          {/* Turned to move a little, as a record is by hand. The waveform does the same with a keyboard. */}
+          <div class="jog" aria-hidden="true">
+            <div class="platter">
+              <span class="label" />
+            </div>
+          </div>
+          <div class="fader tempo">
+            <button type="button" class="percent" aria-label="Reset the tempo">
+              0.0%
+            </button>
+            <input type="range" aria-label="Tempo" min="-16" max="16" step="0.1" value="0" />
+            <span aria-hidden="true">Tempo</span>
+          </div>
+          <div class="keys">
+            <button class="round cue" type="button">
+              Cue
+            </button>
+            <button class="round play" type="button" aria-label="Play">
+              <span class="icon" aria-hidden="true" />
+            </button>
+            <div class="small">
+              <button class="key" type="button" data-skip="-1" aria-label="Previous track">
+                <span class="icon" aria-hidden="true" />
+              </button>
+              <button class="key sync" type="button" aria-pressed="false">
+                Sync
+              </button>
+              <button class="key" type="button" data-skip="1" aria-label="Next track">
+                <span class="icon" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+          <audio preload="none" />
         </div>
-      </div>
-      <div class="fader tempo">
-        <button type="button" class="percent" aria-label="Reset the tempo">
-          0.0%
-        </button>
-        <input type="range" aria-label="Tempo" min="-8" max="8" step="0.1" value="0" aria-valuetext="0.0%" />
-        <span aria-hidden="true">Tempo</span>
-      </div>
-      <div class="mixer">
+      ))}
+      <div class="mixer" role="group" aria-label="Mixer">
         <div class="meters" aria-hidden="true">
           {['L', 'R'].map((channel) => (
             <svg class="vu" viewBox="0 0 200 104">
@@ -125,12 +148,38 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
             </svg>
           ))}
         </div>
-        <div class="fader volume">
-          <input type="range" aria-label="Volume" min="0" max="100" step="1" value="100" />
-          <span aria-hidden="true">Vol</span>
+        <div class="channels">
+          {SIDES.map((side) => (
+            <div class="eq" data-side={side} role="group" aria-label={`Equalizer ${side}`}>
+              {EQUALIZER.map((band) => (
+                <label class="knob">
+                  <span class="dial">
+                    <input type="range" aria-label={band} min="-100" max="100" step="1" value="0" />
+                  </span>
+                  <span aria-hidden="true">{band}</span>
+                </label>
+              ))}
+            </div>
+          ))}
+          <div class="fader volume">
+            <input type="range" aria-label="Volume" min="0" max="100" step="1" value="100" />
+            <span aria-hidden="true">Vol</span>
+          </div>
         </div>
+        <div class="crossfader">
+          <span aria-hidden="true">A</span>
+          <input type="range" aria-label="Crossfader" min="0" max="100" step="1" value="0" />
+          <span aria-hidden="true">B</span>
+        </div>
+        <button class="mix" type="button" disabled>
+          Mix
+        </button>
       </div>
     </div>
+    <p class="hint">
+      When a track plays, choose the next one from the list. It goes to the free deck, and MIX or a second
+      click brings it in. The jukebox goes on by itself if you do nothing.
+    </p>
     <p class="error" role="alert"></p>
 
     <div class="shelf" role="group" aria-label="Records">
@@ -182,12 +231,13 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
                   data-file={track.file}
                   data-seconds={track.seconds}
                   data-bpm={track.bpm}
+                  data-beat={track.beat}
                 >
                   <span class="number" aria-hidden="true">
                     {track.number}
                   </span>
                   <span class="name">{track.title}</span>
-                  <span class="tempo-of">{track.bpm && `${track.bpm} BPM`}</span>
+                  <span class="tempo-of">{track.bpm && `${Math.round(track.bpm)} BPM`}</span>
                   <span class="length">{track.length}</span>
                 </button>
               </li>
@@ -196,400 +246,16 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
         </div>
       </article>
     ))}
-    <p class="version">MONOLITH JUKEBOX V2.0</p>
+    <p class="version">MONOLITH JUKEBOX V3.0</p>
   </div>
-  <audio preload="none"></audio>
 </section>
 
 <script>
-  const jukebox = document.querySelector<HTMLElement>('.jukebox');
+  import { jukebox } from '../scripts/jukebox';
 
-  if (jukebox) {
-    const find = <T extends HTMLElement>(selector: string) => jukebox.querySelector<T>(selector)!;
-    const audio = find<HTMLAudioElement>('audio');
-    const play = find<HTMLButtonElement>('.play');
-    const seek = find<HTMLInputElement>('.seek');
-    const error = find('.error');
-    const records = [...jukebox.querySelectorAll<HTMLButtonElement>('.shelf button')];
-    const albums = [...jukebox.querySelectorAll<HTMLElement>('.album')].map((element) => ({
-      element,
-      title: element.dataset.title!,
-      tracks: [...element.querySelectorAll<HTMLButtonElement>('ol button')],
-    }));
-    const format = audio.canPlayType('audio/webm; codecs="opus"') ? 'webm' : 'mp3';
-
-    /** The record and the track on the turntable, which can differ from the record that is shown */
-    let album = albums[0];
-    let track = album.tracks[0];
-    let dragging = false;
-    /** Where the cue button takes the track, in seconds */
-    let cue = 0;
-    /** Loudness of the left and the right channel in turn, see scripts/levels.mjs */
-    let levels = new Uint8Array();
-    /** The level that the meters show as 0 VU */
-    let reference = 0;
-
-    const LEVELS_PER_SECOND = 20;
-    /** 33⅓ rounds a minute, in degrees a second */
-    const TURNTABLE = 200;
-    const still = matchMedia('(prefers-reduced-motion: reduce)');
-    const canvas = find<HTMLCanvasElement>('.wave canvas');
-    const platter = find('.platter');
-    const needles = [...jukebox.querySelectorAll<SVGLineElement>('.needle')];
-    const tempo = find<HTMLInputElement>('.tempo input');
-    const percent = find('.percent');
-    const volume = find<HTMLInputElement>('.volume input');
-
-    const voltage = (level: number) => (level ? 10 ** (((level / 255 - 1) * 60) / 20) : 0);
-
-    const nameOf = (button: HTMLElement) => button.querySelector('.name')!.textContent!.trim();
-    const clock = (seconds: number) =>
-      `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
-
-    const showTime = (seconds: number) => {
-      const length = Number(track.dataset.seconds);
-      const at = Math.min(seconds, length);
-      seek.value = String(at);
-      seek.setAttribute('aria-valuetext', `${clock(at)} of ${clock(length)}`);
-      find('.elapsed').textContent = clock(at);
-      drawWave(at / length);
-    };
-
-    /** Heights of the columns of the waveform, from 0 to 1 */
-    let columns: number[] = [];
-    /** What the canvas shows now, so that it is drawn only when that changes */
-    let drawn = '';
-
-    /** The waveform is drawn with large pixels, two for a column and one between them */
-    const PIXEL = 2;
-
-    const measureWave = () => {
-      canvas.width = Math.max(1, Math.round(canvas.clientWidth / PIXEL));
-      canvas.height = Math.max(1, Math.round(canvas.clientHeight / PIXEL));
-      const count = Math.floor(canvas.width / 3);
-      const moments = levels.length / 2;
-      columns = Array.from({ length: count }, (_, index) => {
-        const from = Math.floor((index / count) * moments);
-        const to = Math.max(from + 1, Math.floor(((index + 1) / count) * moments));
-        const part = levels.subarray(from * 2, to * 2);
-        return part.reduce((sum, level) => sum + voltage(level), 0) / (part.length || 1);
-      });
-      const loudest = Math.max(...columns, 1e-6);
-      columns = columns.map((height) => height / loudest);
-      drawn = '';
-    };
-
-    const drawWave = (part: number) => {
-      const played = Math.round(part * canvas.width);
-      const mark = Math.round((cue / Number(track.dataset.seconds)) * canvas.width);
-      const state = `${played} ${mark}`;
-      if (state === drawn) {
-        return;
-      }
-      drawn = state;
-      const context = canvas.getContext('2d')!;
-      const { color, borderTopColor, outlineColor } = getComputedStyle(canvas);
-      const { width, height } = canvas;
-      context.clearRect(0, 0, width, height);
-      columns.forEach((column, index) => {
-        const tall = Math.max(1, Math.round((column * height) / 2)) * 2;
-        context.fillStyle = index * 3 < played ? color : borderTopColor;
-        context.fillRect(index * 3, (height - tall) / 2, 2, tall);
-      });
-      if (cue > 0) {
-        context.fillStyle = outlineColor;
-        context.fillRect(mark, 0, 2, height);
-      }
-      context.fillStyle = '#fff';
-      context.fillRect(Math.min(played, width - 2), 0, 2, height);
-    };
-
-    /** The meters and the waveform work without the sound itself, which plays on when a phone is locked */
-    const loadLevels = async (button: HTMLElement) => {
-      levels = new Uint8Array();
-      measureWave();
-      try {
-        const response = await fetch(`${button.dataset.file}.vu`);
-        if (!response.ok || button !== track) {
-          return;
-        }
-        const loaded = new Uint8Array(await response.arrayBuffer());
-        if (button !== track) {
-          return;
-        }
-        levels = loaded;
-        // As a DJ sets the gain of each track, so that only its loudest parts reach the red
-        reference = voltage(loaded.slice().sort()[Math.floor(loaded.length * 0.9)]) || 1;
-        measureWave();
-        showTime(Number(seek.value));
-      } catch {
-        // The track plays without them
-      }
-    };
-
-    const turn = (seconds: number) => (platter.style.rotate = `${(seconds * TURNTABLE) % 360}deg`);
-
-    const swing = [0, 0];
-    let frame = 0;
-    let before = 0;
-    /** Moves the needles and the platter for as long as there is something to show */
-    const animate = (now: number) => {
-      // The needle of a VU meter takes 0.3 seconds to reach its place
-      const share = 1 - Math.exp(-Math.min(now - before, 100) / 70);
-      before = now;
-      const playing = !audio.paused;
-      const moment = Math.floor(audio.currentTime * LEVELS_PER_SECOND) * 2;
-      needles.forEach((needle, channel) => {
-        const level = playing ? voltage(levels[moment + channel] ?? 0) / reference : 0;
-        swing[channel] += (level - swing[channel]) * share;
-        // 0 VU is 3 dB below the end of the scale
-        const angle = -45 + 90 * Math.min(1.04, swing[channel] * 10 ** (-3 / 20));
-        needle.style.transform = `rotate(${angle.toFixed(1)}deg)`;
-      });
-      if (playing && !turning) {
-        turn(audio.currentTime);
-      }
-      frame = playing || Math.max(...swing) > 0.005 ? requestAnimationFrame(animate) : 0;
-    };
-    const startAnimation = () => {
-      if (!frame && !still.matches) {
-        before = performance.now();
-        frame = requestAnimationFrame(animate);
-      }
-    };
-    still.addEventListener('change', () => {
-      if (still.matches) {
-        cancelAnimationFrame(frame);
-        frame = 0;
-        needles.forEach((needle) => (needle.style.transform = ''));
-      } else if (!audio.paused) {
-        startAnimation();
-      }
-    });
-
-    const showTempo = () => {
-      const change = Number(tempo.value);
-      const text = `${change > 0 ? '+' : ''}${change.toFixed(1)}%`;
-      const { bpm } = track.dataset;
-      audio.defaultPlaybackRate = audio.playbackRate = 1 + change / 100;
-      percent.textContent = text;
-      tempo.setAttribute('aria-valuetext', text);
-      find('.bpm').textContent =
-        `${bpm ? (Number(bpm) * (1 + change / 100)).toFixed(change ? 1 : 0) : '---'} BPM`;
-    };
-
-    const showState = () => {
-      const playing = !audio.paused;
-      jukebox.toggleAttribute('data-playing', playing);
-      play.setAttribute('aria-label', playing ? 'Pause' : 'Play');
-      for (const { element, tracks } of albums) {
-        element.toggleAttribute('data-on', tracks.includes(track));
-        for (const button of tracks) {
-          if (button === track) {
-            button.setAttribute('aria-current', 'true');
-          } else {
-            button.removeAttribute('aria-current');
-          }
-        }
-      }
-    };
-
-    /** Puts a track on the turntable without playing it */
-    const load = (next: HTMLButtonElement) => {
-      track = next;
-      album = albums.find(({ tracks }) => tracks.includes(next))!;
-      cue = 0;
-      error.textContent = '';
-      audio.src = `${next.dataset.file}.${format}`;
-      seek.max = next.dataset.seconds!;
-      find('.song').textContent = nameOf(next);
-      find('.from').textContent = album.title;
-      find('.total').textContent = clock(Number(next.dataset.seconds));
-      const sleeve = album.element.querySelector('img');
-      find('.label').style.backgroundImage = sleeve ? `url("${sleeve.currentSrc || sleeve.src}")` : '';
-      seek.value = '0';
-      loadLevels(next);
-      showTime(0);
-      showTempo();
-      showState();
-      turn(0);
-      if ('mediaSession' in navigator) {
-        const cover = album.element.querySelector('img');
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: nameOf(next),
-          artist: 'Monolith Resistor',
-          album: album.title,
-          artwork: cover ? [{ src: cover.currentSrc || cover.src }] : [],
-        });
-      }
-    };
-
-    const start = () => {
-      if (audio.error) {
-        load(track);
-      }
-      // Rejects if another track is chosen before this one has loaded. A file that fails gives an error event.
-      audio.play().catch(() => {});
-    };
-
-    const skip = (by: number) => {
-      const wasPlaying = !audio.paused;
-      const { tracks } = album;
-      // As on a CD player, the first press goes back to the beginning of the track
-      const step = by < 0 && audio.currentTime > 3 ? 0 : by;
-      load(tracks[(tracks.indexOf(track) + step + tracks.length) % tracks.length]);
-      if (wasPlaying) {
-        start();
-      }
-    };
-
-    records.forEach((record, index) =>
-      record.addEventListener('click', () => {
-        records.forEach((other) => other.setAttribute('aria-pressed', String(other === record)));
-        albums.forEach(({ element }, other) => (element.hidden = other !== index));
-        // The play button plays the record that was chosen, unless another one is already on
-        if (audio.paused && audio.currentTime === 0) {
-          load(albums[index].tracks[0]);
-        }
-      })
-    );
-
-    for (const button of albums.flatMap(({ tracks }) => tracks)) {
-      button.addEventListener('click', () => {
-        if (button === track && !audio.paused) {
-          audio.pause();
-          return;
-        }
-        if (button !== track) {
-          load(button);
-        }
-        start();
-      });
-    }
-
-    play.addEventListener('click', () => (audio.paused ? start() : audio.pause()));
-    for (const button of jukebox.querySelectorAll<HTMLButtonElement>('[data-skip]')) {
-      button.addEventListener('click', () => skip(Number(button.dataset.skip)));
-    }
-
-    // As on the players of DJs: it goes back to the cue point when playing, and sets it when not
-    find('.cue').addEventListener('click', () => {
-      if (audio.paused) {
-        cue = audio.currentTime;
-      } else {
-        audio.pause();
-        audio.currentTime = cue;
-      }
-      showTime(cue);
-      turn(cue);
-    });
-
-    // The pitch changes with the tempo, as on a turntable
-    audio.preservesPitch = false;
-    tempo.addEventListener('input', showTempo);
-    percent.addEventListener('click', () => {
-      tempo.value = '0';
-      showTempo();
-    });
-
-    // Phones of Apple have only their own buttons for the volume
-    audio.volume = 0.5;
-    find('.volume').hidden = audio.volume !== 0.5;
-    audio.volume = 1;
-    volume.addEventListener('input', () => {
-      // The ear hears the square of the place as even steps
-      audio.volume = (Number(volume.value) / 100) ** 2;
-    });
-
-    /** The jog wheel under a finger: the angle of the finger and the place in the track */
-    let turning: { angle: number; time: number } | undefined;
-    const jog = find('.jog');
-    const angleAt = ({ clientX, clientY }: PointerEvent) => {
-      const { left, top, width, height } = jog.getBoundingClientRect();
-      return (Math.atan2(clientY - top - height / 2, clientX - left - width / 2) * 180) / Math.PI;
-    };
-    jog.addEventListener('pointerdown', (event) => {
-      jog.setPointerCapture(event.pointerId);
-      turning = { angle: angleAt(event), time: audio.currentTime };
-    });
-    jog.addEventListener('pointermove', (event) => {
-      if (!turning) {
-        return;
-      }
-      const angle = angleAt(event);
-      // The shorter way round, also over the place where the angle jumps from 180 to -180
-      const moved = ((angle - turning.angle + 540) % 360) - 180;
-      const time = Math.max(0, Math.min(turning.time + moved / TURNTABLE, Number(track.dataset.seconds) - 1));
-      turning = { angle, time };
-      showTime(time);
-      turn(time);
-    });
-    jog.addEventListener('pointerup', () => {
-      if (turning && turning.time !== audio.currentTime) {
-        audio.currentTime = turning.time;
-      }
-      turning = undefined;
-    });
-    jog.addEventListener('pointercancel', () => {
-      turning = undefined;
-      showTime(audio.currentTime);
-    });
-
-    new ResizeObserver(() => {
-      measureWave();
-      showTime(Number(seek.value));
-    }).observe(canvas);
-
-    // The music moves when the handle is let go, not at every pixel on the way
-    seek.addEventListener('input', () => {
-      dragging = true;
-      showTime(Number(seek.value));
-    });
-    seek.addEventListener('change', () => {
-      dragging = false;
-      audio.currentTime = Number(seek.value);
-      turn(audio.currentTime);
-    });
-
-    audio.addEventListener('timeupdate', () => {
-      if (!dragging && !turning) {
-        showTime(audio.currentTime);
-      }
-    });
-    audio.addEventListener('play', () => {
-      showState();
-      startAnimation();
-    });
-    audio.addEventListener('pause', showState);
-    audio.addEventListener('waiting', () => jukebox.setAttribute('data-loading', ''));
-    for (const type of ['playing', 'pause', 'error', 'emptied']) {
-      audio.addEventListener(type, () => jukebox.removeAttribute('data-loading'));
-    }
-    audio.addEventListener('error', () => {
-      audio.pause();
-      error.textContent = 'This track could not be loaded. Check your connection and press play.';
-      showState();
-    });
-    // The record plays to its end and then waits at its first track
-    audio.addEventListener('ended', () => {
-      const next = album.tracks[album.tracks.indexOf(track) + 1];
-      load(next ?? album.tracks[0]);
-      if (next) {
-        start();
-      }
-    });
-
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.setActionHandler('play', start);
-      navigator.mediaSession.setActionHandler('pause', () => audio.pause());
-      navigator.mediaSession.setActionHandler('previoustrack', () => skip(-1));
-      navigator.mediaSession.setActionHandler('nexttrack', () => skip(1));
-      navigator.mediaSession.setActionHandler('seekto', ({ seekTime }) => {
-        audio.currentTime = seekTime ?? 0;
-      });
-    }
-
-    load(track);
+  const root = document.querySelector<HTMLElement>('.jukebox');
+  if (root) {
+    jukebox(root);
   }
 </script>
 
@@ -648,12 +314,32 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
 
   /* The display of the controller */
   .screen {
+    position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.5rem;
-    padding: 0.6rem;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.4rem 0.6rem;
+    padding: 0.5rem;
     border: 3px solid #333;
     background: #04140a;
+  }
+
+  .side {
+    color: var(--green);
+    font-family: var(--font-heading);
+    font-size: 2.2rem;
+  }
+
+  .status {
+    margin-right: 0.4rem;
+    padding: 0 0.3rem;
+    color: var(--black);
+    background: var(--green);
+    font-size: 0.8rem;
+    text-transform: uppercase;
+  }
+
+  .status:empty {
+    display: none;
   }
 
   .readout {
@@ -669,7 +355,7 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
   .wave {
     position: relative;
     grid-column: 1 / -1;
-    height: 4rem;
+    height: 3rem;
   }
 
   .wave canvas {
@@ -683,38 +369,85 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
     image-rendering: pixelated;
   }
 
-  .deck {
+  .screens {
     display: grid;
-    grid-template:
-      'jog tempo' auto
-      'keys keys' auto
-      'mixer mixer' auto / minmax(0, 1fr) auto;
-    gap: 1rem;
-    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .controller {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     margin-top: 0.5rem;
-    padding: 0.8rem;
     border: 3px solid #333;
     background: var(--panel);
   }
 
+  .deck {
+    display: grid;
+    grid-template:
+      'jog tempo' auto
+      'keys keys' auto / minmax(0, 1fr) auto;
+    gap: 0.6rem 0.2rem;
+    align-items: center;
+    padding: 0.5rem 0.3rem;
+  }
+
+  /* The other side is a mirror image */
+  .deck[data-side='B'] {
+    grid-template:
+      'tempo jog' auto
+      'keys keys' auto / auto minmax(0, 1fr);
+  }
+
   .keys {
     display: flex;
+    flex-wrap: wrap;
     grid-area: keys;
-    gap: 0.5rem;
-    align-items: center;
-    justify-content: space-between;
+    gap: 0.6rem;
+    justify-content: center;
+  }
+
+  .small {
+    display: grid;
+    flex-basis: 100%;
+    grid-template-columns: repeat(3, auto);
+    gap: 0.3rem;
+    justify-content: center;
+  }
+
+  .small .key {
+    width: 1.8rem;
+    height: 1.8rem;
+  }
+
+  .small .sync {
+    width: auto;
+    padding: 0 0.3rem;
+    font-size: 0.9rem;
+    text-transform: uppercase;
+  }
+
+  .sync[aria-pressed='true'] {
+    border-color: var(--green);
+    color: var(--black);
+    background: var(--green);
+  }
+
+  button:disabled {
+    opacity: 0.35;
+    cursor: default;
   }
 
   .round {
     display: grid;
     place-items: center;
-    width: 3.6rem;
-    height: 3.6rem;
+    width: 2.9rem;
+    height: 2.9rem;
     border: 4px solid var(--lamp);
     border-radius: 50%;
     color: var(--lamp);
     background: var(--black);
-    font-size: 1.1rem;
+    font-size: 0.95rem;
     text-transform: uppercase;
   }
 
@@ -727,7 +460,7 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
   }
 
   .round:active,
-  [data-playing] .play {
+  [data-playing] > .keys .play {
     color: var(--black);
     background: var(--lamp);
     box-shadow: 0 0 0.8rem var(--lamp);
@@ -744,7 +477,7 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
   .jog {
     grid-area: jog;
     justify-self: center;
-    width: min(100%, 13rem);
+    width: min(100%, 11rem);
     aspect-ratio: 1;
     padding: 5%;
     border-radius: 50%;
@@ -814,14 +547,20 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
     grid-area: tempo;
   }
 
+  .tempo input {
+    height: 6rem;
+  }
+
   .percent {
-    min-width: 4em;
-    padding: 0.2rem;
+    /* As wide as the longest text, so that nothing moves */
+    width: 3em;
+    padding: 0.2rem 0;
+    white-space: nowrap;
     color: var(--green);
   }
 
   .volume input {
-    height: 5.5rem;
+    height: 7rem;
     /* Loudest at the top */
     direction: rtl;
   }
@@ -845,19 +584,148 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
   }
 
   .mixer {
+    display: grid;
+    grid-column: 1 / -1;
+    gap: 0.8rem;
+    justify-items: center;
+    padding: 0.8rem 0.5rem;
+    border-top: 3px solid #333;
+    background: #0c0c0c;
+  }
+
+  .meters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem;
+    width: 100%;
+    max-width: 22rem;
+  }
+
+  .channels {
     display: flex;
-    grid-area: mixer;
     gap: 0.8rem;
     align-items: center;
     justify-content: center;
   }
 
-  .meters {
+  .eq {
     display: grid;
-    flex: 1;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.5rem;
-    max-width: 24rem;
+  }
+
+  .eq[data-side='B'] {
+    order: 1;
+  }
+
+  .knob {
+    display: grid;
+    gap: 0.15rem;
+    justify-items: center;
+    color: var(--dim);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    touch-action: none;
+    cursor: ns-resize;
+  }
+
+  .dial {
+    position: relative;
+    width: 2rem;
+    height: 2rem;
+    border: 3px solid #555;
+    border-radius: 50%;
+    background: #222;
+  }
+
+  .dial:has(:focus-visible) {
+    outline: 3px solid var(--white);
+    outline-offset: 2px;
+  }
+
+  .dial input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    /* The script gives the angle, and the mark is drawn below */
+    background: linear-gradient(var(--white), var(--white)) center 2px / 4px 40% no-repeat;
+    rotate: var(--turn, 0deg);
+    appearance: none;
+    outline: none;
+    pointer-events: none;
+  }
+
+  .dial input::-webkit-slider-thumb {
+    opacity: 0;
+  }
+
+  .dial input::-moz-range-thumb {
+    opacity: 0;
+  }
+
+  .crossfader {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    align-items: center;
+    width: 100%;
+    max-width: 18rem;
+    color: var(--green);
+    font-family: var(--font-heading);
+    font-size: 1.4rem;
+  }
+
+  .crossfader input {
+    width: 100%;
+    height: 2.2rem;
+    margin: 0;
+    background:
+      linear-gradient(#000, #000) center / 100% 6px no-repeat,
+      repeating-linear-gradient(to right, #555 0 2px, transparent 2px calc((100% - 2px) / 8)) center / 100%
+        1.8rem no-repeat;
+    cursor: pointer;
+    appearance: none;
+  }
+
+  .crossfader input::-webkit-slider-thumb {
+    width: 1.3rem;
+    height: 2.2rem;
+    border: 2px solid var(--black);
+    border-radius: 0;
+    background: linear-gradient(to right, #ccc 42%, var(--black) 42% 58%, #ccc 58%);
+    appearance: none;
+  }
+
+  .crossfader input::-moz-range-thumb {
+    box-sizing: border-box;
+    width: 1.3rem;
+    height: 2.2rem;
+    border: 2px solid var(--black);
+    border-radius: 0;
+    background: linear-gradient(to right, #ccc 42%, var(--black) 42% 58%, #ccc 58%);
+  }
+
+  .mix {
+    padding: 0.5rem 1.6rem;
+    border: 3px solid var(--amber);
+    color: var(--amber);
+    font-family: var(--font-heading);
+    font-size: 1.4rem;
+    text-transform: uppercase;
+  }
+
+  .mix:active,
+  .mix[data-on] {
+    color: var(--black);
+    background: var(--amber);
+    opacity: 1;
+  }
+
+  .hint {
+    max-width: 38em;
+    margin: 0.7rem 0 0;
+    color: var(--dim);
   }
 
   .vu {
@@ -923,13 +791,13 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
     clip-path: polygon(15% 0, 100% 50%, 15% 100%);
   }
 
-  [data-playing] .play .icon {
+  [data-playing] > .keys .play .icon {
     clip-path: polygon(10% 0, 40% 0, 40% 100%, 60% 100%, 60% 0, 90% 0, 90% 100%, 10% 100%);
   }
 
   [data-skip] .icon {
-    width: 1rem;
-    height: 1rem;
+    width: 0.9rem;
+    height: 0.9rem;
     clip-path: polygon(0 0, 75% 45%, 75% 0, 100% 0, 100% 100%, 75% 100%, 75% 55%, 0 100%);
   }
 
@@ -1134,6 +1002,20 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
     outline-offset: -3px;
   }
 
+  /* The deck that has the track */
+  .number[data-deck] {
+    font-size: 0;
+    opacity: 1;
+  }
+
+  .number[data-deck]::before {
+    content: attr(data-deck);
+    padding: 0 0.25rem;
+    color: var(--black);
+    background: var(--green);
+    font-size: 1rem;
+  }
+
   .number,
   .tempo-of,
   .length {
@@ -1149,21 +1031,8 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
   }
 
   @container (min-width: 28rem) {
-    .deck {
-      grid-template:
-        'keys jog tempo' auto
-        'mixer mixer mixer' auto / auto minmax(0, 1fr) auto;
-    }
-
-    .keys {
-      display: grid;
-      grid-template-columns: repeat(2, auto);
-      gap: 0.8rem;
-      justify-items: center;
-    }
-
-    .round {
-      grid-column: 1 / -1;
+    .screens {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .album {
@@ -1173,19 +1042,47 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
     }
   }
 
+  /* The mixer is between the decks */
   @container (min-width: 40rem) {
+    .controller {
+      grid-template-columns: minmax(0, 1fr) 15rem minmax(0, 1fr);
+    }
+
+    .small .key {
+      height: 2.2rem;
+    }
+
+    .small .key:not(.sync) {
+      width: 2.2rem;
+    }
+
+    .tempo input {
+      height: 8rem;
+    }
+
     .deck {
-      grid-template: 'keys jog tempo mixer' auto / auto minmax(0, 1fr) auto minmax(0, 1fr);
-      gap: 1.5rem;
+      align-content: center;
+      padding: 1rem;
     }
 
-    .meters {
-      grid-template-columns: 1fr;
-      max-width: 13rem;
+    .deck[data-side='A'] {
+      order: -1;
     }
 
-    .volume input {
-      height: 9rem;
+    .deck[data-side='B'] {
+      order: 1;
+    }
+
+    .round {
+      width: 3.6rem;
+      height: 3.6rem;
+      font-size: 1.1rem;
+    }
+
+    .mixer {
+      grid-column: auto;
+      border: solid #333;
+      border-width: 0 3px;
     }
   }
 </style>

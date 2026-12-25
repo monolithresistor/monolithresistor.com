@@ -23,8 +23,10 @@ const album = (image: SchemaContext['image']) =>
         z.strictObject({
           title: z.string(),
           length: z.string().regex(/^\d+:[0-5]\d$/, "Use minutes and seconds in quotes, like '5:35'"),
-          /** Tempo */
+          /** Tempo, with decimals so that two tracks stay together when they are mixed */
           bpm: z.number().optional(),
+          /** Where the first beat is, in seconds: the place of the beats when tracks are mixed */
+          beat: z.number().optional(),
         })
       )
       .min(1),

@@ -16,7 +16,7 @@ interface Frontmatter {
     type: string;
     year: number;
     folder: string;
-    tracks: { title: string; length: string; bpm?: number }[];
+    tracks: { title: string; length: string; bpm?: number; beat?: number }[];
   }[];
   players?: { title: string; youtube: string }[];
   gallery?: { alt: string; large?: boolean }[];
@@ -381,8 +381,19 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
     const shelf = (page: Page) => page.getByRole('group', { name: 'Records' }).getByRole('button');
     const tracks = (page: Page) => page.locator('.jukebox ol button:visible');
     const current = (page: Page) => page.locator('.jukebox [aria-current]');
-    const position = (page: Page) =>
-      page.locator('.jukebox audio').evaluate((audio: HTMLAudioElement) => audio.currentTime);
+    const deck = (page: Page, side = 'A') => page.locator(`.jukebox .deck[data-side="${side}"]`);
+    const screen = (page: Page, side = 'A') => page.locator(`.jukebox .screen[data-side="${side}"]`);
+    const sound = (page: Page, side = 'A') => deck(page, side).locator('audio');
+    const position = (page: Page, side = 'A') =>
+      sound(page, side).evaluate((audio: HTMLAudioElement) => audio.currentTime);
+    const seekbar = (page: Page, side = 'A') =>
+      page.getByRole('slider', { name: `Position in track ${side}` });
+    const crossfader = (page: Page) => page.getByRole('slider', { name: 'Crossfader' });
+    const toEnd = (page: Page, side = 'A') =>
+      sound(page, side).evaluate((audio: HTMLAudioElement) => {
+        audio.currentTime = audio.duration - 0.3;
+      });
+    const song = (page: Page, side = 'A') => screen(page, side).locator('.song');
 
     test('shows every record with its tracks', async ({ page }) => {
       await page.goto(path);
@@ -395,7 +406,7 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
         await expect(page.locator('.jukebox .about:visible')).toHaveText(`${type}, ${year}`);
         await expect(tracks(page).locator('.name')).toHaveText(songs.map((song) => song.title));
         await expect(tracks(page).locator('.tempo-of')).toHaveText(
-          songs.map(({ bpm }) => (bpm ? `${bpm} BPM` : ''))
+          songs.map(({ bpm }) => (bpm ? `${Math.round(bpm)} BPM` : ''))
         );
         await expect(tracks(page).locator('.length')).toHaveText(songs.map((song) => song.length));
       }
@@ -429,55 +440,122 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
 
     test('plays, pauses and seeks a track', async ({ page }) => {
       await page.goto(path);
-      const track = tracks(page).nth(1);
-      await track.click();
-      await expect(page.locator('.jukebox .song')).toHaveText(first.tracks[1].title);
+      await tracks(page).nth(1).click();
+      await expect(song(page)).toHaveText(first.tracks[1].title);
       await expect(current(page).locator('.name')).toHaveText(first.tracks[1].title);
       await expect.poll(() => position(page)).toBeGreaterThan(0.3);
 
-      const seek = page.getByRole('slider', { name: 'Position in the track' });
-      await seek.fill('100');
+      await seekbar(page).fill('100');
       await expect.poll(() => position(page)).toBeGreaterThan(100.2);
       expect(await position(page)).toBeLessThan(115);
 
-      await page.locator('.jukebox').getByRole('button', { name: 'Pause' }).click();
+      await deck(page).getByRole('button', { name: 'Pause' }).click();
       const stopped = await position(page);
       await page.waitForTimeout(300);
       expect(await position(page)).toBe(stopped);
-      await page.locator('.jukebox').getByRole('button', { name: 'Play', exact: true }).click();
+      await deck(page).getByRole('button', { name: 'Play', exact: true }).click();
       await expect.poll(() => position(page)).toBeGreaterThan(stopped);
     });
 
-    test('goes on to the next track and stops at the end of the record', async ({ page }) => {
+    test('goes on by itself, from the last track to the next record', async ({ page }) => {
       await page.goto(path);
-      const toEnd = () =>
-        page.locator('.jukebox audio').evaluate((audio: HTMLAudioElement) => {
-          audio.currentTime = audio.duration - 0.3;
-        });
       await tracks(page).first().click();
+      await expect(song(page, 'B')).toHaveText(first.tracks[1].title);
       await expect.poll(() => position(page)).toBeGreaterThan(0);
-      await toEnd();
+      await toEnd(page);
+      await expect.poll(() => position(page, 'B')).toBeGreaterThan(0);
       await expect(current(page).locator('.name')).toHaveText(first.tracks[1].title);
-      await expect.poll(() => position(page)).toBeGreaterThan(0);
+      // The free deck gets the track after that, and the other one is heard
+      await expect(song(page)).toHaveText(first.tracks[2].title);
+      await expect(crossfader(page)).toHaveValue('100');
 
+      await deck(page, 'B').locator('.play').click();
       await tracks(page).last().click();
+      await expect.poll(() => position(page, 'B')).toBeGreaterThan(0);
+      const after = second ?? first;
+      await expect(song(page)).toHaveText(after.tracks[0].title);
+      await toEnd(page, 'B');
       await expect.poll(() => position(page)).toBeGreaterThan(0);
-      await toEnd();
-      await expect(current(page).locator('.name')).toHaveText(first.tracks[0].title);
-      await expect(page.locator('.jukebox')).not.toHaveAttribute('data-playing');
+      await expect(page.locator('.jukebox h3:visible')).toHaveText(after.title);
+      await expect(screen(page).locator('.from')).toHaveText(after.title);
     });
 
-    test('keeps playing while another record is looked at', async ({ page }) => {
-      test.skip(!second, 'There is only one record');
+    test('puts a chosen track on the free deck and plays it next', async ({ page }) => {
       await page.goto(path);
       await tracks(page).first().click();
       await expect.poll(() => position(page)).toBeGreaterThan(0);
-      await shelf(page).nth(1).click();
-      await expect(page.locator('.jukebox .from')).toHaveText(first.title);
-      await expect(page.locator('.jukebox')).toHaveAttribute('data-playing');
+      await shelf(page).last().click();
+      await tracks(page).nth(1).click();
+      const chosen = albums.at(-1)!.tracks[1].title;
+      await expect(song(page, 'B')).toHaveText(chosen);
+      await expect(song(page)).toHaveText(first.tracks[0].title);
+      await expect(deck(page)).toHaveAttribute('data-playing');
+      await expect(deck(page, 'B')).not.toHaveAttribute('data-playing');
+      await toEnd(page);
+      await expect.poll(() => position(page, 'B')).toBeGreaterThan(0);
+      await expect(song(page, 'B')).toHaveText(chosen);
+    });
+
+    test('mixes the next track in on the beat', async ({ page }) => {
+      await page.goto(path);
+      const exact = (index: number) => first.tracks[index] as { bpm: number; beat: number };
+      // Two tracks one after another whose tempos are near each other
+      const from = first.tracks.findIndex(
+        ({ bpm, beat }, index) =>
+          bpm &&
+          beat &&
+          first.tracks[index + 1]?.beat &&
+          Math.abs(first.tracks[index + 1].bpm! / bpm - 1) < 0.1
+      );
+      expect(from).toBeGreaterThanOrEqual(0);
+      await tracks(page).nth(from).click();
+      await expect.poll(() => position(page)).toBeGreaterThan(0);
+      await seekbar(page).fill('60');
+      await page.locator('.jukebox .mix').click();
+      await expect(deck(page, 'B')).toHaveAttribute('data-playing');
+      await expect.poll(async () => Number(await crossfader(page).inputValue())).toBeGreaterThan(40);
+      const late = await page.evaluate(
+        ([a, b]) => {
+          const [one, two] = document.querySelectorAll<HTMLAudioElement>('.jukebox audio');
+          const beats = ((one.currentTime - a.beat) * a.bpm) / 60 - ((two.currentTime - b.beat) * b.bpm) / 60;
+          return ((beats - Math.round(beats)) * 60) / b.bpm;
+        },
+        [exact(from), exact(from + 1)]
+      );
+      expect(Math.abs(late)).toBeLessThan(0.04);
+
+      await expect(crossfader(page)).toHaveValue('100', { timeout: 10_000 });
+      await expect(deck(page)).not.toHaveAttribute('data-playing');
+      await expect(song(page)).toHaveText(first.tracks[from + 2].title);
+      await expect(current(page).locator('.name')).toHaveText(first.tracks[from + 1].title);
+      // The tempo goes back to that of the track
+      await expect(deck(page, 'B').locator('.percent')).toHaveText('0.0%', { timeout: 12_000 });
+    });
+
+    test('has a crossfader and an equalizer', async ({ page }) => {
+      await page.goto(path);
+      const volumes = () =>
+        page.locator('.jukebox audio').evaluateAll((els) => els.map((el) => (el as HTMLAudioElement).volume));
       await tracks(page).first().click();
-      await expect(page.locator('.jukebox .from')).toHaveText(second.title);
-      await expect(current(page)).toHaveCount(1);
+      expect(await volumes()).toEqual([1, 0]);
+      await crossfader(page).fill('50');
+      for (const value of await volumes()) {
+        expect(value).toBeCloseTo(Math.SQRT1_2, 2);
+      }
+      await crossfader(page).fill('0');
+
+      // Turned down with the mouse, and the music plays on
+      const knob = page.getByRole('group', { name: 'Equalizer A' }).getByRole('slider', { name: 'Low' });
+      const dial = page.locator('.jukebox .eq[data-side="A"] .dial').last();
+      await dial.scrollIntoViewIfNeeded();
+      const box = (await dial.boundingBox())!;
+      await page.mouse.move(box.x + 10, box.y + 10);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 10, box.y + 90);
+      await page.mouse.up();
+      expect(Number(await knob.inputValue())).toBe(-100);
+      const before = await position(page);
+      await expect.poll(() => position(page)).toBeGreaterThan(before + 0.3);
     });
 
     test('moves the needles of the VU meters with the music', async ({ page }) => {
@@ -490,15 +568,15 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
           );
       expect(await angles()).toEqual([-45, -45]);
       await tracks(page).first().click();
-      await page.getByRole('slider', { name: 'Position in the track' }).fill('120');
+      await seekbar(page).fill('120');
       await expect.poll(async () => Math.min(...(await angles()))).toBeGreaterThan(-25);
-      await page.locator('.jukebox .play').click();
+      await deck(page).locator('.play').click();
       await expect.poll(async () => Math.max(...(await angles()))).toBeLessThan(-44);
     });
 
     test('draws the waveform and seeks where it is clicked', async ({ page }) => {
       await page.goto(path);
-      const canvas = page.locator('.jukebox .wave canvas');
+      const canvas = screen(page).locator('canvas');
       // The columns are of different heights when the levels have loaded
       await expect
         .poll(() =>
@@ -517,7 +595,7 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       const [minutes, seconds] = first.tracks[0].length.split(':').map(Number);
       const half = (minutes * 60 + seconds) / 2;
-      await page.locator('.jukebox .play').click();
+      await deck(page).locator('.play').click();
       await expect.poll(() => position(page)).toBeGreaterThan(half - 3);
       expect(await position(page)).toBeLessThan(half + 10);
     });
@@ -525,22 +603,22 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
     test('has a cue point, a tempo and a jog wheel', async ({ page }) => {
       await page.goto(path);
       const jukebox = page.locator('.jukebox');
-      const cue = jukebox.getByRole('button', { name: 'Cue' });
-      const seek = page.getByRole('slider', { name: 'Position in the track' });
+      const cue = deck(page).getByRole('button', { name: 'Cue' });
+      const seek = seekbar(page);
       await tracks(page).first().click();
       await expect.poll(() => position(page)).toBeGreaterThan(0);
-      await jukebox.locator('.play').click();
+      await deck(page).locator('.play').click();
       await seek.fill('60');
       await cue.click();
       await seek.fill('90');
-      await jukebox.locator('.play').click();
+      await deck(page).locator('.play').click();
       await expect.poll(() => position(page)).toBeGreaterThan(90.2);
       await cue.click();
       await expect(jukebox).not.toHaveAttribute('data-playing');
       expect(await position(page)).toBeCloseTo(60, 1);
 
       // A quarter of a turn of a record at 33⅓ rounds a minute is 0.45 seconds
-      const box = (await jukebox.locator('.jog').boundingBox())!;
+      const box = (await deck(page).locator('.jog').boundingBox())!;
       const [x, y, radius] = [box.x + box.width / 2, box.y + box.height / 2, box.width * 0.4];
       await page.mouse.move(x, y - radius);
       await page.mouse.down();
@@ -549,16 +627,16 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
       await page.mouse.up();
       expect(await position(page)).toBeCloseTo(60.45, 1);
 
-      const rate = () => jukebox.locator('audio').evaluate((audio: HTMLAudioElement) => audio.playbackRate);
-      await page.getByRole('slider', { name: 'Tempo' }).fill('5');
+      const rate = () => sound(page).evaluate((audio: HTMLAudioElement) => audio.playbackRate);
+      await deck(page).getByRole('slider', { name: 'Tempo' }).fill('5');
       expect(await rate()).toBeCloseTo(1.05);
-      await expect(jukebox.locator('.screen .bpm')).toHaveText(
+      await expect(screen(page).locator('.bpm')).toHaveText(
         `${(first.tracks[0].bpm! * 1.05).toFixed(1)} BPM`
       );
       // The tempo stays when the track changes, until it is reset
-      await jukebox.getByRole('button', { name: 'Next track' }).click();
+      await deck(page).getByRole('button', { name: 'Next track' }).click();
       expect(await rate()).toBeCloseTo(1.05);
-      await jukebox.getByRole('button', { name: 'Reset the tempo' }).click();
+      await deck(page).getByRole('button', { name: 'Reset the tempo' }).click();
       expect(await rate()).toBe(1);
     });
 
@@ -568,7 +646,7 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
       await tracks(page).first().click();
       await expect(page.locator('.jukebox [role="alert"]')).toHaveText(/could not be loaded/);
       await page.unroute(/\/music\//);
-      await page.locator('.jukebox').getByRole('button', { name: 'Play', exact: true }).click();
+      await deck(page).getByRole('button', { name: 'Play', exact: true }).click();
       await expect.poll(() => position(page)).toBeGreaterThan(0);
       await expect(page.locator('.jukebox [role="alert"]')).toBeEmpty();
     });
