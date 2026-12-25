@@ -387,6 +387,7 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
     test('shows every record with its tracks', async ({ page }) => {
       await page.goto(path);
       await expect(shelf(page)).toHaveCount(albums.length);
+      await expect(shelf(page).locator('.year')).toHaveText(albums.map(({ year }) => String(year)));
       for (const [i, { title, type, year, tracks: songs }] of albums.entries()) {
         await shelf(page).nth(i).click();
         await expect(shelf(page).nth(i)).toHaveAttribute('aria-pressed', 'true');
