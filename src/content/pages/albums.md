@@ -59,6 +59,7 @@ albums:
   - title: Seascape
     type: Album
     year: 2013
+    cover: ./albums/seascape.jpg
     folder: seascape
     tracks:
       - title: Intro
