@@ -61,7 +61,7 @@ The site is black and white, except for the menu, which has its own dark colour 
 
 GitHub Pages serves the site. It allows 1 GB of files and about 100 GB of traffic a month.
 
-- **The site:** `.github/workflows/deploy.yml` builds `master` and publishes it at https://www.monolithresistor.com. In the settings of this repository, under **Pages**, the source is GitHub Actions and the custom domain `www.monolithresistor.com`.
+- **The site:** `.github/workflows/deploy.yml` builds `master` and publishes it at https://monolithresistor.com. In the settings of this repository, under **Pages**, the source is GitHub Actions and the custom domain `monolithresistor.com`, to which GitHub redirects `www`.
 - **Previews:** `.github/workflows/preview.yml` builds each pull request and pushes it to `pr-<number>` in the repository [previews.monolithresistor.com](https://github.com/monolithresistor/previews.monolithresistor.com), whose own Pages publishes the branch `main` at `https://previews.monolithresistor.com/pr-<number>/`. The preview is removed when the pull request is closed. The secret `PREVIEW_PUBLISH_TOKEN` is a token that may write the contents of that repository.
 - **Music in the previews:** a preview with its own copy of the records would take half of the space, so `public/music` goes to a `music` folder that all previews share. Link to it as `/music/`. Links to everything else start with `import.meta.env.BASE_URL`, as a preview is not at the root of its address. Links in Markdown files are changed by the build.
 
