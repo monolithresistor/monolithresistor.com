@@ -137,6 +137,12 @@ const SCALE = [-20, -15, -10, -5, 0, 5];
       <button class="mix" type="button" disabled>
         Mix
       </button>
+      <div class="knob">
+        <span aria-hidden="true">Comp</span>
+        <span class="dial">
+          <input type="range" aria-label="Compressor" min="0" max="100" step="1" value="0" />
+        </span>
+      </div>
       <div class="slider volume">
         <span aria-hidden="true">Vol</span>
         <input type="range" aria-label="Volume" min="0" max="100" step="1" value="100" />
@@ -546,6 +552,53 @@ const SCALE = [-20, -15, -10, -5, 0, 5];
     background: linear-gradient(to right, #ccc 42%, var(--black) 42% 58%, #ccc 58%);
   }
 
+  .knob {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: center;
+    color: var(--green);
+    font-family: var(--font-heading);
+    font-size: 1.4rem;
+    text-transform: uppercase;
+  }
+
+  .dial {
+    width: 2.6rem;
+    height: 2.6rem;
+    border: 3px solid #666;
+    border-radius: 50%;
+    background: #000;
+    touch-action: none;
+    cursor: ns-resize;
+  }
+
+  .dial:has(:focus-visible) {
+    outline: 3px solid var(--white);
+    outline-offset: 2px;
+  }
+
+  /* The script turns the input, and its background is the mark of the knob */
+  .dial input {
+    display: block;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    background: linear-gradient(var(--white), var(--white)) center 2px / 4px 42% no-repeat;
+    outline: none;
+    rotate: var(--turn, -135deg);
+    appearance: none;
+    pointer-events: none;
+  }
+
+  .dial input::-webkit-slider-thumb {
+    opacity: 0;
+  }
+
+  .dial input::-moz-range-thumb {
+    opacity: 0;
+  }
+
   .mix {
     padding: 0.5rem 1.6rem;
     border: 3px solid var(--amber);
@@ -804,7 +857,7 @@ const SCALE = [-20, -15, -10, -5, 0, 5];
     }
 
     .volume {
-      grid-column: 1 / -1;
+      grid-row: 3;
     }
 
     .album {
@@ -816,12 +869,15 @@ const SCALE = [-20, -15, -10, -5, 0, 5];
 
   @container (min-width: 40rem) {
     .mixer {
-      grid-template-columns: minmax(0, 3fr) minmax(0, 3fr) auto minmax(0, 2fr);
+      grid-template-columns: minmax(0, 3fr) minmax(0, 3fr) auto auto minmax(0, 2fr);
     }
 
-    .meters,
-    .volume {
+    .meters {
       grid-column: auto;
+    }
+
+    .volume {
+      grid-row: auto;
     }
   }
 </style>

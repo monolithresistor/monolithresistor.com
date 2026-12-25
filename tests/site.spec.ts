@@ -558,6 +558,53 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
       }
     });
 
+    test('has a compressor that makes the music louder', async ({ page }) => {
+      // Listens to what goes to the speakers
+      await page.addInitScript(() => {
+        type Connect = (this: AudioNode, to: AudioNode, ...rest: number[]) => AudioNode;
+        const connect = AudioNode.prototype.connect as Connect;
+        const listening: Connect = function (to, ...rest) {
+          if (to instanceof AudioDestinationNode) {
+            const analyser = this.context.createAnalyser();
+            analyser.fftSize = 32768;
+            connect.call(this, analyser);
+            Object.assign(window, { analyser });
+          }
+          return connect.call(this, to, ...rest);
+        };
+        AudioNode.prototype.connect = listening as typeof AudioNode.prototype.connect;
+      });
+      await page.goto(path);
+      const comp = page.getByRole('slider', { name: 'Compressor' });
+      const loudness = async () => {
+        // The same second of the track every time
+        await seekbar(page).fill('60');
+        await expect.poll(() => position(page)).toBeGreaterThan(61);
+        return page.evaluate(() => {
+          const { analyser } = window as unknown as { analyser: AnalyserNode };
+          const samples = new Float32Array(analyser.fftSize);
+          analyser.getFloatTimeDomainData(samples);
+          return Math.sqrt(samples.reduce((sum, sample) => sum + sample ** 2, 0) / samples.length);
+        });
+      };
+      await tracks(page).first().click();
+      await comp.fill('1');
+      const before = await loudness();
+      expect(before).toBeGreaterThan(0.01);
+
+      const dial = page.locator('.jukebox .dial');
+      await dial.scrollIntoViewIfNeeded();
+      const box = (await dial.boundingBox())!;
+      await page.mouse.move(box.x + 20, box.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 20, box.y - 100);
+      await page.mouse.up();
+      await expect(comp).toHaveValue('100');
+      expect(await loudness()).toBeGreaterThan(before * 1.1);
+      await dial.dblclick();
+      await expect(comp).toHaveValue('0');
+    });
+
     test('lights the VU meters with the music', async ({ page }) => {
       await page.goto(path);
       const levels = () =>

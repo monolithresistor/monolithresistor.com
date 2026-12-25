@@ -1,7 +1,7 @@
 // The Monolith Jukebox: two decks and a mixer that play the records of src/components/Jukebox.astro.
 // The music plays from ordinary audio elements, which go on when a phone is locked. It goes through
-// the Web Audio API only when two tracks are mixed on a phone whose browser does not let a page
-// change the volume.
+// the Web Audio API only when the compressor is used, or two tracks are mixed on a phone whose
+// browser does not let a page change the volume.
 
 type Side = 'A' | 'B';
 
@@ -439,6 +439,7 @@ export const jukebox = (root: HTMLElement) => {
   const records = [...root.querySelectorAll<HTMLButtonElement>('.shelf button')];
   const crossfader = find<HTMLInputElement>('.crossfader input');
   const volume = find<HTMLInputElement>('.volume input');
+  const comp = find<HTMLInputElement>('.knob input');
   const mixButton = find<HTMLButtonElement>('.mix');
   const error = find('.error');
   const meters = [...root.querySelectorAll<HTMLElement>('.meter')];
@@ -466,6 +467,8 @@ export const jukebox = (root: HTMLElement) => {
 
   // --- Mixer ---
 
+  /** The sound of both sides after the crossfader, once it goes through the Web Audio API */
+  let master: { compressor: DynamicsCompressorNode; makeup: GainNode; volume: GainNode } | undefined;
   let context: AudioContext | undefined;
   /** A mix that the MIX button started: the crossfader moves by itself */
   let mixing: { to: Deck; from: number; began: number | undefined } | undefined;
@@ -478,14 +481,28 @@ export const jukebox = (root: HTMLElement) => {
 
   const applyVolume = () => {
     // The ear hears the square of the place as even steps
-    const master = (Number(volume.value) / 100) ** 2;
+    const loudness = (Number(volume.value) / 100) ** 2;
     for (const deck of decks) {
-      const gain = Math.max(0, Math.min(1, gainOf(deck) * master));
+      const gain = Math.max(0, Math.min(1, gainOf(deck)));
       if (deck.output) {
         deck.output.gain.setTargetAtTime(gain, context!.currentTime, 0.01);
       } else {
-        deck.audio.volume = gain;
+        deck.audio.volume = gain * loudness;
       }
+    }
+    master?.volume.gain.setTargetAtTime(loudness, context!.currentTime, 0.01);
+  };
+
+  /** From nothing at 0 to a hard squeeze at 100. The peaks of our tracks stay under 0 dB all the way. */
+  const applyCompressor = () => {
+    const amount = Number(comp.value) / 100;
+    comp.style.setProperty('--turn', `${amount * 270 - 135}deg`);
+    comp.setAttribute('aria-valuetext', amount ? `${Math.round(amount * 100)}%` : 'Off');
+    if (master && context) {
+      const now = context.currentTime;
+      master.compressor.threshold.setTargetAtTime(-24 * amount, now, 0.01);
+      master.compressor.ratio.setTargetAtTime(1 + 7 * amount, now, 0.01);
+      master.makeup.gain.setTargetAtTime(10 ** ((4 * amount ** 2) / 20), now, 0.01);
     }
   };
 
@@ -500,16 +517,22 @@ export const jukebox = (root: HTMLElement) => {
       session.type = 'playback';
     }
     context = new AudioContext();
+    const compressor = context.createDynamicsCompressor();
+    compressor.threshold.value = 0;
+    compressor.ratio.value = 1;
+    compressor.knee.value = 6;
+    compressor.attack.value = 0.001;
+    compressor.release.value = 0.08;
+    master = { compressor, makeup: context.createGain(), volume: context.createGain() };
+    compressor.connect(master.makeup).connect(master.volume).connect(context.destination);
     for (const deck of decks) {
       deck.output = context.createGain();
       deck.output.gain.value = gainOf(deck);
       deck.audio.volume = 1;
-      let node: AudioNode = context.createMediaElementSource(deck.audio);
-      for (const next of [deck.output, context.destination]) {
-        node = node.connect(next);
-      }
+      context.createMediaElementSource(deck.audio).connect(deck.output).connect(compressor);
     }
     applyVolume();
+    applyCompressor();
     context.resume();
   };
 
@@ -820,6 +843,33 @@ export const jukebox = (root: HTMLElement) => {
     showState();
   });
   volume.addEventListener('input', applyVolume);
+
+  comp.addEventListener('input', () => {
+    route();
+    applyCompressor();
+  });
+  // Turned by dragging up and down. The arrow keys work as in any slider.
+  const knob = comp.parentElement!;
+  let turning: { y: number; value: number } | undefined;
+  const turnTo = (value: number) => {
+    comp.value = String(value);
+    comp.dispatchEvent(new Event('input'));
+  };
+  knob.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    comp.focus({ preventScroll: true });
+    knob.setPointerCapture(event.pointerId);
+    turning = { y: event.clientY, value: Number(comp.value) };
+  });
+  knob.addEventListener('pointermove', (event) => {
+    if (turning) {
+      turnTo(turning.value + (turning.y - event.clientY));
+    }
+  });
+  for (const type of ['pointerup', 'pointercancel']) {
+    knob.addEventListener(type, () => (turning = undefined));
+  }
+  knob.addEventListener('dblclick', () => turnTo(0));
   find('.volume').hidden = !canSetVolume;
 
   for (const deck of decks) {
@@ -900,5 +950,6 @@ export const jukebox = (root: HTMLElement) => {
   b.eject();
   a.load(tracks[0]);
   applyVolume();
+  applyCompressor();
   showState();
 };
