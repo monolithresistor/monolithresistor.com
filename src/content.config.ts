@@ -16,13 +16,15 @@ const album = (image: SchemaContext['image']) =>
     year: z.number(),
     /** Square. Without it the sleeve shows the title. */
     cover: image().optional(),
-    /** Folder of the tracks in public/music. They are named by their number: 01.webm and 01.mp3. */
+    /** Folder of the tracks in public/music. They are named by their number: 01.webm, 01.mp3 and 01.vu. */
     folder: z.string().regex(/^[a-z0-9-]+$/, 'Use only small letters, numbers and hyphens'),
     tracks: z
       .array(
         z.strictObject({
           title: z.string(),
           length: z.string().regex(/^\d+:[0-5]\d$/, "Use minutes and seconds in quotes, like '5:35'"),
+          /** Tempo */
+          bpm: z.number().optional(),
         })
       )
       .min(1),

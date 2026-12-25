@@ -8,12 +8,12 @@ interface Props {
   albums: CollectionEntry<'pages'>['data']['albums'];
 }
 
-const FORMATS = ['webm', 'mp3'];
+const FORMATS = ['webm', 'mp3', 'vu'];
 
 const albums = Astro.props.albums.map((album) => ({
   ...album,
   about: `${album.type}, ${album.year}`,
-  tracks: album.tracks.map(({ title, length }, index) => {
+  tracks: album.tracks.map(({ title, length, bpm }, index) => {
     const number = String(index + 1).padStart(2, '0');
     const file = `/music/${album.folder}/${number}`;
     for (const format of FORMATS) {
@@ -22,10 +22,20 @@ const albums = Astro.props.albums.map((album) => ({
       }
     }
     const [minutes, seconds] = length.split(':').map(Number);
-    return { title, length, number, file, seconds: minutes * 60 + seconds };
+    return { title, length, bpm, number, file, seconds: minutes * 60 + seconds };
   }),
 }));
 const [first] = albums;
+
+/** Where the needle of a VU meter points, in degrees from straight up. The scale is that of the voltage. */
+const angleOf = (vu: number) => -45 + 90 * 10 ** ((vu - 3) / 20);
+const at = (vu: number, radius: number) => {
+  const angle = (angleOf(vu) * Math.PI) / 180;
+  return [100 + radius * Math.sin(angle), 130 - radius * Math.cos(angle)].map((value) => value.toFixed(1));
+};
+const arc = (from: number, to: number) => `M${at(from, 96)}A96 96 0 0 1 ${at(to, 96)}`;
+const MARKS = [-20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3];
+const LABELS = [-20, -10, -7, -5, -3, 0, 3];
 ---
 
 <section class="jukebox wrapper" aria-labelledby="jukebox-title">
@@ -33,32 +43,93 @@ const [first] = albums;
     Monolith Jukebox
   </h2>
   <div class="box">
-    <div class="transport">
-      <button class="key play" type="button" aria-label="Play">
-        <span class="icon" aria-hidden="true"></span>
-      </button>
-      <button class="key" type="button" data-skip="-1" aria-label="Previous track">
-        <span class="icon" aria-hidden="true"></span>
-      </button>
-      <button class="key" type="button" data-skip="1" aria-label="Next track">
-        <span class="icon" aria-hidden="true"></span>
-      </button>
+    <div class="screen">
       <div class="now" aria-live="polite">
         <span class="song">{first.tracks[0].title}</span>
         <span class="from">{first.title}</span>
       </div>
-      <input
-        class="seek"
-        type="range"
-        aria-label="Position in the track"
-        min="0"
-        max={first.tracks[0].seconds}
-        step="1"
-        value="0"
-      />
-      <span class="time">
-        <span class="elapsed">0:00</span>/<span class="total">{first.tracks[0].length}</span>
-      </span>
+      <div class="readout">
+        <span class="bpm">{first.tracks[0].bpm ?? '---'} BPM</span>
+        <span class="time">
+          <span class="elapsed">0:00</span>/<span class="total">{first.tracks[0].length}</span>
+        </span>
+      </div>
+      <div class="wave">
+        <canvas aria-hidden="true"></canvas>
+        <input
+          class="seek"
+          type="range"
+          aria-label="Position in the track"
+          min="0"
+          max={first.tracks[0].seconds}
+          step="1"
+          value="0"
+        />
+      </div>
+    </div>
+
+    <div class="deck">
+      <div class="keys">
+        <button class="key" type="button" data-skip="-1" aria-label="Previous track">
+          <span class="icon" aria-hidden="true"></span>
+        </button>
+        <button class="key" type="button" data-skip="1" aria-label="Next track">
+          <span class="icon" aria-hidden="true"></span>
+        </button>
+        <button class="round cue" type="button">
+          Cue
+        </button>
+        <button class="round play" type="button" aria-label="Play">
+          <span class="icon" aria-hidden="true"></span>
+        </button>
+      </div>
+      {/* Turned to move a little, as a record is by hand. The waveform does the same with a keyboard. */}
+      <div class="jog" aria-hidden="true">
+        <div class="platter">
+          <span class="label"></span>
+        </div>
+      </div>
+      <div class="fader tempo">
+        <button type="button" class="percent" aria-label="Reset the tempo">
+          0.0%
+        </button>
+        <input type="range" aria-label="Tempo" min="-8" max="8" step="0.1" value="0" aria-valuetext="0.0%" />
+        <span aria-hidden="true">Tempo</span>
+      </div>
+      <div class="mixer">
+        <div class="meters" aria-hidden="true">
+          {['L', 'R'].map((channel) => (
+            <svg class="vu" viewBox="0 0 200 104">
+              <path class="scale" d={arc(-20, 0)} />
+              <path class="scale over" d={arc(0, 3)} />
+              {MARKS.map((vu) => {
+                const [x1, y1] = at(vu, 96);
+                const [x2, y2] = at(vu, LABELS.includes(vu) ? 104 : 101);
+                return <line class:list={{ over: vu >= 0 }} x1={x1} y1={y1} x2={x2} y2={y2} />;
+              })}
+              {LABELS.map((vu) => {
+                const [x, y] = at(vu, 110);
+                return (
+                  <text class:list={{ over: vu >= 0 }} x={x} y={y}>
+                    {Math.abs(vu)}
+                  </text>
+                );
+              })}
+              <text class="unit" x="100" y="72">
+                VU
+              </text>
+              <text class="unit" x="12" y="96">
+                {channel}
+              </text>
+              <line class="needle" x1="100" y1="130" x2="100" y2="30" />
+            </svg>
+          ))}
+        </div>
+        <div class="fader volume">
+          <input type="range" aria-label="Volume" min="0" max="100" step="1" value="100" />
+          <span aria-hidden="true">Vol</span>
+        </div>
+      </div>
     </div>
     <p class="error" role="alert"></p>
 
@@ -106,11 +177,17 @@ const [first] = albums;
           <ol>
             {tracks.map((track) => (
               <li>
-                <button type="button" data-file={track.file} data-seconds={track.seconds}>
+                <button
+                  type="button"
+                  data-file={track.file}
+                  data-seconds={track.seconds}
+                  data-bpm={track.bpm}
+                >
                   <span class="number" aria-hidden="true">
                     {track.number}
                   </span>
                   <span class="name">{track.title}</span>
+                  <span class="tempo-of">{track.bpm && `${track.bpm} BPM`}</span>
                   <span class="length">{track.length}</span>
                 </button>
               </li>
@@ -119,7 +196,7 @@ const [first] = albums;
         </div>
       </article>
     ))}
-    <p class="version">MONOLITH JUKEBOX V1.0</p>
+    <p class="version">MONOLITH JUKEBOX V2.0</p>
   </div>
   <audio preload="none"></audio>
 </section>
@@ -145,6 +222,25 @@ const [first] = albums;
     let album = albums[0];
     let track = album.tracks[0];
     let dragging = false;
+    /** Where the cue button takes the track, in seconds */
+    let cue = 0;
+    /** Loudness of the left and the right channel in turn, see scripts/levels.mjs */
+    let levels = new Uint8Array();
+    /** The level that the meters show as 0 VU */
+    let reference = 0;
+
+    const LEVELS_PER_SECOND = 20;
+    /** 33⅓ rounds a minute, in degrees a second */
+    const TURNTABLE = 200;
+    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    const canvas = find<HTMLCanvasElement>('.wave canvas');
+    const platter = find('.platter');
+    const needles = [...jukebox.querySelectorAll<SVGLineElement>('.needle')];
+    const tempo = find<HTMLInputElement>('.tempo input');
+    const percent = find('.percent');
+    const volume = find<HTMLInputElement>('.volume input');
+
+    const voltage = (level: number) => (level ? 10 ** (((level / 255 - 1) * 60) / 20) : 0);
 
     const nameOf = (button: HTMLElement) => button.querySelector('.name')!.textContent!.trim();
     const clock = (seconds: number) =>
@@ -154,9 +250,132 @@ const [first] = albums;
       const length = Number(track.dataset.seconds);
       const at = Math.min(seconds, length);
       seek.value = String(at);
-      seek.style.setProperty('--at', `${(at / length) * 100}%`);
       seek.setAttribute('aria-valuetext', `${clock(at)} of ${clock(length)}`);
       find('.elapsed').textContent = clock(at);
+      drawWave(at / length);
+    };
+
+    /** Heights of the columns of the waveform, from 0 to 1 */
+    let columns: number[] = [];
+    /** What the canvas shows now, so that it is drawn only when that changes */
+    let drawn = '';
+
+    /** The waveform is drawn with large pixels, two for a column and one between them */
+    const PIXEL = 2;
+
+    const measureWave = () => {
+      canvas.width = Math.max(1, Math.round(canvas.clientWidth / PIXEL));
+      canvas.height = Math.max(1, Math.round(canvas.clientHeight / PIXEL));
+      const count = Math.floor(canvas.width / 3);
+      const moments = levels.length / 2;
+      columns = Array.from({ length: count }, (_, index) => {
+        const from = Math.floor((index / count) * moments);
+        const to = Math.max(from + 1, Math.floor(((index + 1) / count) * moments));
+        const part = levels.subarray(from * 2, to * 2);
+        return part.reduce((sum, level) => sum + voltage(level), 0) / (part.length || 1);
+      });
+      const loudest = Math.max(...columns, 1e-6);
+      columns = columns.map((height) => height / loudest);
+      drawn = '';
+    };
+
+    const drawWave = (part: number) => {
+      const played = Math.round(part * canvas.width);
+      const mark = Math.round((cue / Number(track.dataset.seconds)) * canvas.width);
+      const state = `${played} ${mark}`;
+      if (state === drawn) {
+        return;
+      }
+      drawn = state;
+      const context = canvas.getContext('2d')!;
+      const { color, borderTopColor, outlineColor } = getComputedStyle(canvas);
+      const { width, height } = canvas;
+      context.clearRect(0, 0, width, height);
+      columns.forEach((column, index) => {
+        const tall = Math.max(1, Math.round((column * height) / 2)) * 2;
+        context.fillStyle = index * 3 < played ? color : borderTopColor;
+        context.fillRect(index * 3, (height - tall) / 2, 2, tall);
+      });
+      if (cue > 0) {
+        context.fillStyle = outlineColor;
+        context.fillRect(mark, 0, 2, height);
+      }
+      context.fillStyle = '#fff';
+      context.fillRect(Math.min(played, width - 2), 0, 2, height);
+    };
+
+    /** The meters and the waveform work without the sound itself, which plays on when a phone is locked */
+    const loadLevels = async (button: HTMLElement) => {
+      levels = new Uint8Array();
+      measureWave();
+      try {
+        const response = await fetch(`${button.dataset.file}.vu`);
+        if (!response.ok || button !== track) {
+          return;
+        }
+        const loaded = new Uint8Array(await response.arrayBuffer());
+        if (button !== track) {
+          return;
+        }
+        levels = loaded;
+        // As a DJ sets the gain of each track, so that only its loudest parts reach the red
+        reference = voltage(loaded.slice().sort()[Math.floor(loaded.length * 0.9)]) || 1;
+        measureWave();
+        showTime(Number(seek.value));
+      } catch {
+        // The track plays without them
+      }
+    };
+
+    const turn = (seconds: number) => (platter.style.rotate = `${(seconds * TURNTABLE) % 360}deg`);
+
+    const swing = [0, 0];
+    let frame = 0;
+    let before = 0;
+    /** Moves the needles and the platter for as long as there is something to show */
+    const animate = (now: number) => {
+      // The needle of a VU meter takes 0.3 seconds to reach its place
+      const share = 1 - Math.exp(-Math.min(now - before, 100) / 70);
+      before = now;
+      const playing = !audio.paused;
+      const moment = Math.floor(audio.currentTime * LEVELS_PER_SECOND) * 2;
+      needles.forEach((needle, channel) => {
+        const level = playing ? voltage(levels[moment + channel] ?? 0) / reference : 0;
+        swing[channel] += (level - swing[channel]) * share;
+        // 0 VU is 3 dB below the end of the scale
+        const angle = -45 + 90 * Math.min(1.04, swing[channel] * 10 ** (-3 / 20));
+        needle.style.transform = `rotate(${angle.toFixed(1)}deg)`;
+      });
+      if (playing && !turning) {
+        turn(audio.currentTime);
+      }
+      frame = playing || Math.max(...swing) > 0.005 ? requestAnimationFrame(animate) : 0;
+    };
+    const startAnimation = () => {
+      if (!frame && !still.matches) {
+        before = performance.now();
+        frame = requestAnimationFrame(animate);
+      }
+    };
+    still.addEventListener('change', () => {
+      if (still.matches) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        needles.forEach((needle) => (needle.style.transform = ''));
+      } else if (!audio.paused) {
+        startAnimation();
+      }
+    });
+
+    const showTempo = () => {
+      const change = Number(tempo.value);
+      const text = `${change > 0 ? '+' : ''}${change.toFixed(1)}%`;
+      const { bpm } = track.dataset;
+      audio.defaultPlaybackRate = audio.playbackRate = 1 + change / 100;
+      percent.textContent = text;
+      tempo.setAttribute('aria-valuetext', text);
+      find('.bpm').textContent =
+        `${bpm ? (Number(bpm) * (1 + change / 100)).toFixed(change ? 1 : 0) : '---'} BPM`;
     };
 
     const showState = () => {
@@ -179,14 +398,21 @@ const [first] = albums;
     const load = (next: HTMLButtonElement) => {
       track = next;
       album = albums.find(({ tracks }) => tracks.includes(next))!;
+      cue = 0;
       error.textContent = '';
       audio.src = `${next.dataset.file}.${format}`;
       seek.max = next.dataset.seconds!;
       find('.song').textContent = nameOf(next);
       find('.from').textContent = album.title;
       find('.total').textContent = clock(Number(next.dataset.seconds));
+      const sleeve = album.element.querySelector('img');
+      find('.label').style.backgroundImage = sleeve ? `url("${sleeve.currentSrc || sleeve.src}")` : '';
+      seek.value = '0';
+      loadLevels(next);
       showTime(0);
+      showTempo();
       showState();
+      turn(0);
       if ('mediaSession' in navigator) {
         const cover = album.element.querySelector('img');
         navigator.mediaSession.metadata = new MediaMetadata({
@@ -246,6 +472,74 @@ const [first] = albums;
       button.addEventListener('click', () => skip(Number(button.dataset.skip)));
     }
 
+    // As on the players of DJs: it goes back to the cue point when playing, and sets it when not
+    find('.cue').addEventListener('click', () => {
+      if (audio.paused) {
+        cue = audio.currentTime;
+      } else {
+        audio.pause();
+        audio.currentTime = cue;
+      }
+      showTime(cue);
+      turn(cue);
+    });
+
+    // The pitch changes with the tempo, as on a turntable
+    audio.preservesPitch = false;
+    tempo.addEventListener('input', showTempo);
+    percent.addEventListener('click', () => {
+      tempo.value = '0';
+      showTempo();
+    });
+
+    // Phones of Apple have only their own buttons for the volume
+    audio.volume = 0.5;
+    find('.volume').hidden = audio.volume !== 0.5;
+    audio.volume = 1;
+    volume.addEventListener('input', () => {
+      // The ear hears the square of the place as even steps
+      audio.volume = (Number(volume.value) / 100) ** 2;
+    });
+
+    /** The jog wheel under a finger: the angle of the finger and the place in the track */
+    let turning: { angle: number; time: number } | undefined;
+    const jog = find('.jog');
+    const angleAt = ({ clientX, clientY }: PointerEvent) => {
+      const { left, top, width, height } = jog.getBoundingClientRect();
+      return (Math.atan2(clientY - top - height / 2, clientX - left - width / 2) * 180) / Math.PI;
+    };
+    jog.addEventListener('pointerdown', (event) => {
+      jog.setPointerCapture(event.pointerId);
+      turning = { angle: angleAt(event), time: audio.currentTime };
+    });
+    jog.addEventListener('pointermove', (event) => {
+      if (!turning) {
+        return;
+      }
+      const angle = angleAt(event);
+      // The shorter way round, also over the place where the angle jumps from 180 to -180
+      const moved = ((angle - turning.angle + 540) % 360) - 180;
+      const time = Math.max(0, Math.min(turning.time + moved / TURNTABLE, Number(track.dataset.seconds) - 1));
+      turning = { angle, time };
+      showTime(time);
+      turn(time);
+    });
+    jog.addEventListener('pointerup', () => {
+      if (turning && turning.time !== audio.currentTime) {
+        audio.currentTime = turning.time;
+      }
+      turning = undefined;
+    });
+    jog.addEventListener('pointercancel', () => {
+      turning = undefined;
+      showTime(audio.currentTime);
+    });
+
+    new ResizeObserver(() => {
+      measureWave();
+      showTime(Number(seek.value));
+    }).observe(canvas);
+
     // The music moves when the handle is let go, not at every pixel on the way
     seek.addEventListener('input', () => {
       dragging = true;
@@ -254,14 +548,18 @@ const [first] = albums;
     seek.addEventListener('change', () => {
       dragging = false;
       audio.currentTime = Number(seek.value);
+      turn(audio.currentTime);
     });
 
     audio.addEventListener('timeupdate', () => {
-      if (!dragging) {
+      if (!dragging && !turning) {
         showTime(audio.currentTime);
       }
     });
-    audio.addEventListener('play', showState);
+    audio.addEventListener('play', () => {
+      showState();
+      startAnimation();
+    });
     audio.addEventListener('pause', showState);
     audio.addEventListener('waiting', () => jukebox.setAttribute('data-loading', ''));
     for (const type of ['playing', 'pause', 'error', 'emptied']) {
@@ -301,6 +599,9 @@ const [first] = albums;
     --green: #00ff41;
     --dim: #8a8a86;
     --tall: 2.6rem;
+    --panel: #161616;
+    --amber: #ffa51f;
+    --red: #ff3b30;
 
     line-height: 1;
   }
@@ -345,11 +646,262 @@ const [first] = albums;
     transform: translateY(50%);
   }
 
-  .transport {
+  /* The display of the controller */
+  .screen {
     display: grid;
-    grid-template-columns: repeat(3, var(--tall)) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    padding: 0.6rem;
+    border: 3px solid #333;
+    background: #04140a;
+  }
+
+  .readout {
+    display: grid;
+    gap: 0.2rem;
+    align-content: center;
+    color: var(--green);
+    font-size: 1.2rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wave {
+    position: relative;
+    grid-column: 1 / -1;
+    height: 4rem;
+  }
+
+  .wave canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    /* Colours of the script: what has been played, what has not, and the cue point */
+    color: var(--green);
+    border: 0 solid #1f6b35;
+    outline: 0 solid var(--amber);
+    image-rendering: pixelated;
+  }
+
+  .deck {
+    display: grid;
+    grid-template:
+      'jog tempo' auto
+      'keys keys' auto
+      'mixer mixer' auto / minmax(0, 1fr) auto;
+    gap: 1rem;
+    align-items: center;
+    margin-top: 0.5rem;
+    padding: 0.8rem;
+    border: 3px solid #333;
+    background: var(--panel);
+  }
+
+  .keys {
+    display: flex;
+    grid-area: keys;
     gap: 0.5rem;
     align-items: center;
+    justify-content: space-between;
+  }
+
+  .round {
+    display: grid;
+    place-items: center;
+    width: 3.6rem;
+    height: 3.6rem;
+    border: 4px solid var(--lamp);
+    border-radius: 50%;
+    color: var(--lamp);
+    background: var(--black);
+    font-size: 1.1rem;
+    text-transform: uppercase;
+  }
+
+  .cue {
+    --lamp: var(--amber);
+  }
+
+  .play {
+    --lamp: var(--green);
+  }
+
+  .round:active,
+  [data-playing] .play {
+    color: var(--black);
+    background: var(--lamp);
+    box-shadow: 0 0 0.8rem var(--lamp);
+  }
+
+  /* A touch would leave the lamp on */
+  @media (hover: hover) {
+    .round:hover {
+      color: var(--black);
+      background: var(--lamp);
+    }
+  }
+
+  .jog {
+    grid-area: jog;
+    justify-self: center;
+    width: min(100%, 13rem);
+    aspect-ratio: 1;
+    padding: 5%;
+    border-radius: 50%;
+    /* Dots around the edge, as on the platter of a turntable */
+    background: repeating-conic-gradient(#555 0 3deg, #222 3deg 6deg);
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .jog:active {
+    cursor: grabbing;
+  }
+
+  .platter {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: repeating-radial-gradient(circle, #101010 0 1.5%, #2c2c2c 2% 2.4%);
+  }
+
+  /* Shows how far the platter has turned */
+  .platter::before {
+    content: '';
+    position: absolute;
+    top: 2%;
+    left: calc(50% - 2px);
+    width: 4px;
+    height: 20%;
+    background: var(--white);
+  }
+
+  .label {
+    width: 46%;
+    aspect-ratio: 1;
+    border: 3px solid var(--black);
+    border-radius: 50%;
+    background: var(--accent) center / cover;
+  }
+
+  .fader {
+    display: grid;
+    gap: 0.4rem;
+    justify-items: center;
+    color: var(--dim);
+    font-size: 0.85rem;
+    text-transform: uppercase;
+  }
+
+  .fader input {
+    width: 2.2rem;
+    height: 9rem;
+    margin: 0;
+    /* The slot and the marks beside it */
+    background:
+      linear-gradient(#000, #000) center / 6px 100% no-repeat,
+      repeating-linear-gradient(#555 0 2px, transparent 2px calc((100% - 2px) / 8)) center / 1.8rem 100%
+        no-repeat;
+    cursor: pointer;
+    appearance: none;
+    writing-mode: vertical-lr;
+  }
+
+  .tempo {
+    grid-area: tempo;
+  }
+
+  .percent {
+    min-width: 4em;
+    padding: 0.2rem;
+    color: var(--green);
+  }
+
+  .volume input {
+    height: 5.5rem;
+    /* Loudest at the top */
+    direction: rtl;
+  }
+
+  .fader input::-webkit-slider-thumb {
+    width: 2.2rem;
+    height: 1.1rem;
+    border: 2px solid var(--black);
+    border-radius: 0;
+    background: linear-gradient(#ccc 42%, var(--black) 42% 58%, #ccc 58%);
+    appearance: none;
+  }
+
+  .fader input::-moz-range-thumb {
+    box-sizing: border-box;
+    width: 2.2rem;
+    height: 1.1rem;
+    border: 2px solid var(--black);
+    border-radius: 0;
+    background: linear-gradient(#ccc 42%, var(--black) 42% 58%, #ccc 58%);
+  }
+
+  .mixer {
+    display: flex;
+    grid-area: mixer;
+    gap: 0.8rem;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .meters {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    max-width: 24rem;
+  }
+
+  .vu {
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    border: 2px solid #444;
+    background: #f1e3b4;
+  }
+
+  .vu :is(path, line) {
+    fill: none;
+    stroke: #2a2210;
+    stroke-width: 1.5;
+  }
+
+  .vu .scale.over {
+    stroke-width: 5;
+  }
+
+  .vu .over {
+    stroke: #c3201a;
+  }
+
+  .vu text {
+    fill: #2a2210;
+    stroke: none;
+    font-size: 13px;
+    text-anchor: middle;
+  }
+
+  .vu text.over {
+    fill: #c3201a;
+    stroke: none;
+  }
+
+  .vu .unit {
+    font-size: 18px;
+  }
+
+  .vu .needle {
+    stroke-width: 2;
+    transform: rotate(-45deg);
+    transform-origin: 100px 130px;
   }
 
   .key {
@@ -361,17 +913,6 @@ const [first] = albums;
   }
 
   .key:hover {
-    border-color: var(--accent);
-  }
-
-  .play {
-    color: var(--black);
-    background: var(--white);
-  }
-
-  .play:hover,
-  [data-playing] .play {
-    background: var(--accent);
     border-color: var(--accent);
   }
 
@@ -399,7 +940,6 @@ const [first] = albums;
   .now {
     display: grid;
     gap: 0.1rem;
-    padding-left: 0.3rem;
   }
 
   .now > * {
@@ -419,41 +959,20 @@ const [first] = albums;
     color: var(--dim);
   }
 
+  /* Lies over the waveform, which shows the position */
   .seek {
-    --at: 0%;
-
-    grid-column: 1 / -1;
+    position: absolute;
+    inset: 0;
     width: 100%;
-    height: 1.6rem;
+    height: 100%;
     margin: 0;
-    background: linear-gradient(to right, var(--accent) var(--at), #333 var(--at)) center / 100% 0.5rem
-      no-repeat;
+    opacity: 0;
     cursor: pointer;
-    appearance: none;
   }
 
-  .seek::-webkit-slider-thumb {
-    width: 0.7rem;
-    height: 1.4rem;
-    border: 0;
-    border-radius: 0;
-    background: var(--white);
-    appearance: none;
-  }
-
-  .seek::-moz-range-thumb {
-    width: 0.7rem;
-    height: 1.4rem;
-    border: 0;
-    border-radius: 0;
-    background: var(--white);
-  }
-
-  .time {
-    grid-column: 1 / -1;
-    color: var(--green);
-    font-size: 1.2rem;
-    text-align: right;
+  .wave:has(:focus-visible) {
+    outline: 3px solid var(--white);
+    outline-offset: 3px;
   }
 
   .error {
@@ -564,21 +1083,9 @@ const [first] = albums;
       repeating-radial-gradient(circle, #1a1a1a 0 1.5%, #444 2% 2.4%);
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .disc {
-      /* 33⅓ rounds a minute */
-      animation: spin 1.8s linear infinite paused;
-    }
-
-    [data-playing]:not([data-loading]) [data-on] .disc {
-      animation-play-state: running;
-    }
-  }
-
-  @keyframes spin {
-    to {
-      transform: rotate(1turn);
-    }
+  /* The record is on the turntable */
+  [data-on] .disc {
+    display: none;
   }
 
   h3 {
@@ -603,7 +1110,7 @@ const [first] = albums;
 
   li button {
     display: grid;
-    grid-template-columns: 1.6rem minmax(0, 1fr) auto;
+    grid-template-columns: 1.6rem minmax(0, 1fr) auto 2.8em;
     gap: 0.5rem;
     width: 100%;
     padding: 0.5rem 0.4rem;
@@ -628,34 +1135,57 @@ const [first] = albums;
   }
 
   .number,
+  .tempo-of,
   .length {
     opacity: 0.65;
   }
 
-  [aria-current] :is(.number, .length) {
+  .length {
+    text-align: right;
+  }
+
+  [aria-current] :is(.number, .tempo-of, .length) {
     opacity: 1;
   }
 
-  @container (min-width: 44rem) {
-    .transport {
-      grid-template-columns: repeat(3, var(--tall)) minmax(8rem, 2fr) 3fr auto;
-    }
-
-    .seek,
-    .time {
-      grid-column: auto;
-    }
-
-    .time {
-      min-width: 6em;
-    }
-  }
-
   @container (min-width: 28rem) {
+    .deck {
+      grid-template:
+        'keys jog tempo' auto
+        'mixer mixer mixer' auto / auto minmax(0, 1fr) auto;
+    }
+
+    .keys {
+      display: grid;
+      grid-template-columns: repeat(2, auto);
+      gap: 0.8rem;
+      justify-items: center;
+    }
+
+    .round {
+      grid-column: 1 / -1;
+    }
+
     .album {
       grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
       gap: 1.5rem;
       align-items: start;
+    }
+  }
+
+  @container (min-width: 40rem) {
+    .deck {
+      grid-template: 'keys jog tempo mixer' auto / auto minmax(0, 1fr) auto minmax(0, 1fr);
+      gap: 1.5rem;
+    }
+
+    .meters {
+      grid-template-columns: 1fr;
+      max-width: 13rem;
+    }
+
+    .volume input {
+      height: 9rem;
     }
   }
 </style>

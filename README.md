@@ -36,6 +36,7 @@ albums: # records of the jukebox, shown after the text
     tracks:
       - title: Electrostatic
         length: '3:48'
+        bpm: 132 # tempo; can be left out
 players: # videos shown after the text
   - title: A video
     youtube: D946A6pNFP4 # the part after "v=" in the video's address
@@ -76,11 +77,12 @@ Use the Node version in `.node-version` (`fnm use`).
 
 ## Jukebox
 
-The albums page has the Monolith Jukebox (`src/components/Jukebox.astro`), which shows our records and plays them. The tracks of an album are in `public/music/<folder>`, named by their number in two formats: `01.webm` (Opus, 128 kbit/s) for nearly every browser, and `01.mp3` for old ones that cannot play it. The build stops if one is missing. Make them from the 16-bit WAV file with [FFmpeg](https://ffmpeg.org):
+The albums page has the Monolith Jukebox (`src/components/Jukebox.astro`), which looks like the controller of a DJ and plays our records. It has VU meters, a waveform to find a place in the track with, a cue button, faders for the tempo and the volume, and a jog wheel that can be turned to move a little. The tracks of an album are in `public/music/<folder>`, named by their number in two formats: `01.webm` (Opus, 128 kbit/s) for nearly every browser, and `01.mp3` for old ones that cannot play it. `01.vu` holds the loudness of both channels 20 times a second. The VU meters and the waveform are drawn from it, so the music itself does not go through the Web Audio API, which would stop it when a phone is locked. The build stops if one is missing. Make them from the 16-bit WAV file with [FFmpeg](https://ffmpeg.org):
 
 ```sh
 ffmpeg -i 01.wav -map_metadata -1 -c:a libopus -b:a 128k -cues_to_front 1 01.webm
 ffmpeg -i 01.wav -map_metadata -1 -c:a libmp3lame -q:a 3 01.mp3
+node scripts/levels.mjs 01.wav 01.vu
 ```
 
 ## Player
