@@ -1,16 +1,20 @@
 // The Monolith Jukebox: two decks and a mixer that play the records of src/components/Jukebox.astro.
 // The music plays from ordinary audio elements, which go on when a phone is locked. It goes through
-// the Web Audio API only when the equalizer is used, or two tracks are mixed on a phone whose
-// browser does not let a page change the volume.
+// the Web Audio API only when two tracks are mixed on a phone whose browser does not let a page
+// change the volume.
 
 type Side = 'A' | 'B';
 
-/** How much the tempo can be changed, in percent */
+/** How much the tempo can be changed to match the other side, in percent */
 const RANGE = 16;
 const MIX_SECONDS = 8;
 const LEVELS_PER_SECOND = 20;
-/** 33⅓ rounds a minute, in degrees a second */
-const TURNTABLE = 200;
+const PEAKS_PER_SECOND = 100;
+/** How much of the track the moving waveform shows */
+const ZOOM_SECONDS = 8;
+/** The lowest part of the meters, in decibels under 0 VU, and the highest above it */
+const METER_FLOOR = -24;
+const METER_TOP = 6;
 /** The waveform is drawn with large pixels, two for a column and one between them */
 const PIXEL = 2;
 
@@ -57,43 +61,42 @@ class Album {
   }
 }
 
-/** One side of the controller: what it plays, and its own keys, faders and display */
+/** One side of the controller: what it plays, and its own keys and display */
 class Deck {
   readonly audio: HTMLAudioElement;
-  track!: Track;
+  /** Nothing when the deck is empty */
+  track: Track | undefined;
   /** The listener chose the track for this side, and it has not been played yet */
   chosen = false;
   /** Follows the beat of the other side */
   synced = false;
-  /** Change of the tempo in percent. The fader shows it with one decimal. */
+  /** Change of the tempo in percent */
   percent = 0;
-  /** The tempo comes from the other side and not from the fader, so it does not stay for the next track */
-  borrowed = false;
-  /** Goes back to its own tempo little by little after a mix */
+  /** Goes back to its own tempo little by little, after a mix or when sync is turned off */
   gliding = false;
   /** Where the cue button takes the track, in seconds */
   cue = 0;
   /** Loudness of the left and the right channel in turn, see scripts/levels.mjs */
   levels: Uint8Array = new Uint8Array();
+  /** Peaks of the bass and of the rest in turn */
+  private peaks: Uint8Array = new Uint8Array();
+  private loudest = 1;
   /** The level that the meters show as 0 VU */
   reference = 1;
   /** When the track was last moved to the beat of the other side */
   aligned = 0;
-  filters: BiquadFilterNode[] = [];
   output: GainNode | undefined;
 
   readonly seek: HTMLInputElement;
-  readonly tempo: HTMLInputElement;
   readonly play: HTMLButtonElement;
   readonly sync: HTMLButtonElement;
-  readonly jog: HTMLElement;
-  readonly knobs: HTMLInputElement[];
   private readonly screen: HTMLElement;
   private readonly panel: HTMLElement;
   private readonly canvas: HTMLCanvasElement;
-  private readonly platter: HTMLElement;
+  private readonly zoom: HTMLCanvasElement;
   private dragging = false;
-  private turning: { angle: number; time: number } | undefined;
+  /** The moving waveform under a finger */
+  private held: { x: number; time: number } | undefined;
   /** Heights of the columns of the waveform, from 0 to 1 */
   private columns: number[] = [];
   /** What the canvas shows now, so that it is drawn only when that changes */
@@ -104,17 +107,14 @@ class Deck {
     readonly side: Side,
     private readonly format: string
   ) {
-    this.screen = root.querySelector(`.screen[data-side="${side}"]`)!;
     this.panel = root.querySelector(`.deck[data-side="${side}"]`)!;
+    this.screen = this.panel.querySelector('.screen')!;
+    this.zoom = root.querySelector(`.zoom[data-side="${side}"] canvas`)!;
     this.audio = this.panel.querySelector('audio')!;
     this.canvas = this.screen.querySelector('canvas')!;
     this.seek = this.screen.querySelector('.seek')!;
-    this.tempo = this.panel.querySelector('.tempo input')!;
     this.play = this.panel.querySelector('.play')!;
     this.sync = this.panel.querySelector('.sync')!;
-    this.jog = this.panel.querySelector('.jog')!;
-    this.platter = this.panel.querySelector('.platter')!;
-    this.knobs = [...root.querySelectorAll<HTMLInputElement>(`.eq[data-side="${side}"] input`)];
     // The pitch changes with the tempo, as on a turntable
     this.audio.preservesPitch = false;
     this.listen();
@@ -124,12 +124,16 @@ class Deck {
     return !this.audio.paused;
   }
 
+  get length() {
+    return this.track?.seconds ?? 0;
+  }
+
   get rate() {
     return 1 + this.percent / 100;
   }
 
   private listen() {
-    const { audio, seek, jog, tempo } = this;
+    const { audio, seek, zoom } = this;
     // The music moves when the handle is let go, not at every pixel on the way
     seek.addEventListener('input', () => {
       this.dragging = true;
@@ -140,7 +144,7 @@ class Deck {
       this.moveTo(Number(seek.value));
     });
     audio.addEventListener('timeupdate', () => {
-      if (!this.dragging && !this.turning) {
+      if (!this.dragging && !this.held) {
         this.showTime(audio.currentTime);
       }
     });
@@ -159,124 +163,118 @@ class Deck {
       this.moveTo(this.cue);
     });
 
-    tempo.addEventListener('input', () => this.setTempo(Number(tempo.value)));
-    this.panel.querySelector('.percent')!.addEventListener('click', () => this.setTempo(0));
-
-    // The jog wheel is turned by hand
-    const angleAt = ({ clientX, clientY }: PointerEvent) => {
-      const { left, top, width, height } = jog.getBoundingClientRect();
-      return (Math.atan2(clientY - top - height / 2, clientX - left - width / 2) * 180) / Math.PI;
-    };
-    jog.addEventListener('pointerdown', (event) => {
-      jog.setPointerCapture(event.pointerId);
-      this.turning = { angle: angleAt(event), time: audio.currentTime };
+    // The moving waveform is pulled by hand, as a record is
+    const secondsPerPixel = () => (ZOOM_SECONDS * this.rate) / zoom.clientWidth;
+    zoom.addEventListener('pointerdown', (event) => {
+      zoom.setPointerCapture(event.pointerId);
+      this.held = { x: event.clientX, time: audio.currentTime };
     });
-    jog.addEventListener('pointermove', (event) => {
-      if (!this.turning) {
-        return;
+    zoom.addEventListener('pointermove', (event) => {
+      if (this.held) {
+        const time = this.held.time - (event.clientX - this.held.x) * secondsPerPixel();
+        this.held = { x: event.clientX, time: Math.max(0, Math.min(time, this.length - 1)) };
+        this.showTime(this.held.time);
       }
-      const angle = angleAt(event);
-      // The shorter way round, also over the place where the angle jumps from 180 to -180
-      const moved = ((angle - this.turning.angle + 540) % 360) - 180;
-      const time = Math.max(0, Math.min(this.turning.time + moved / TURNTABLE, this.track.seconds - 1));
-      this.turning = { angle, time };
-      this.showTime(time);
-      this.turn(time);
     });
-    jog.addEventListener('pointerup', () => {
-      const time = this.turning?.time;
-      this.turning = undefined;
+    zoom.addEventListener('pointerup', () => {
+      const time = this.held?.time;
+      this.held = undefined;
       if (time !== undefined && time !== audio.currentTime) {
         this.moveTo(time);
       }
     });
-    jog.addEventListener('pointercancel', () => {
-      this.turning = undefined;
+    zoom.addEventListener('pointercancel', () => {
+      this.held = undefined;
       this.showTime(audio.currentTime);
     });
 
-    new ResizeObserver(() => {
+    const observer = new ResizeObserver(() => {
       this.measureWave();
-      this.showTime(Number(seek.value));
-    }).observe(this.canvas);
+      this.showTime(audio.currentTime);
+    });
+    observer.observe(this.canvas);
+    observer.observe(zoom);
   }
 
-  /** Puts a track on the turntable without playing it */
-  load(track: Track) {
-    this.track = track;
+  /** Leaves the deck empty */
+  eject() {
+    this.track = undefined;
+    this.reset();
+    this.audio.removeAttribute('src');
+    this.audio.load();
+    this.screen.querySelector('.song')!.textContent = 'Empty';
+    this.screen.querySelector('.from')!.textContent = '';
+    this.screen.querySelector('.total')!.textContent = clock(0);
+    this.measureWave();
+    this.showRate(0);
+    this.showTime(0);
+  }
+
+  private reset() {
     this.cue = 0;
     this.chosen = false;
     this.synced = false;
     this.gliding = false;
+    this.levels = new Uint8Array();
+    this.peaks = new Uint8Array();
+  }
+
+  /** Puts a track on the deck without playing it */
+  load(track: Track) {
+    this.track = track;
+    this.reset();
     this.audio.src = `${track.file}.${this.format}`;
     this.seek.max = String(track.seconds);
     this.screen.querySelector('.song')!.textContent = track.title;
     this.screen.querySelector('.from')!.textContent = track.album.title;
     this.screen.querySelector('.total')!.textContent = clock(track.seconds);
-    const { cover } = track.album;
-    this.panel.querySelector<HTMLElement>('.label')!.style.backgroundImage = cover ? `url("${cover}")` : '';
-    this.showRate(this.borrowed ? 0 : this.percent);
-    this.borrowed = false;
+    this.showRate(0);
     this.loadLevels(track);
     this.showTime(0);
-    this.turn(0);
   }
 
   moveTo(seconds: number) {
     this.audio.currentTime = seconds;
     this.showTime(seconds);
-    this.turn(seconds);
-  }
-
-  /** The listener sets the tempo, so it no longer follows the other side */
-  setTempo(percent: number) {
-    this.synced = false;
-    this.borrowed = false;
-    this.gliding = false;
-    this.showRate(percent);
-    this.panel.dispatchEvent(new Event('tempo', { bubbles: true }));
   }
 
   showRate(percent: number) {
     this.percent = percent;
-    this.tempo.value = String(percent);
-    // Not -0.0%
-    const shown = (Math.round(percent * 10) / 10 || 0).toFixed(1);
-    const text = `${percent > 0 && shown !== '0.0' ? '+' : ''}${shown}%`;
-    const { bpm } = this.track;
+    const bpm = this.track?.bpm;
     this.audio.defaultPlaybackRate = this.audio.playbackRate = 1 + percent / 100;
-    this.panel.querySelector('.percent')!.textContent = text;
-    this.tempo.setAttribute('aria-valuetext', text);
     const now = bpm && bpm * (1 + percent / 100);
     this.screen.querySelector('.bpm')!.textContent =
       `${now ? now.toFixed(Math.abs(percent) < 0.05 ? 0 : 1) : '---'} BPM`;
   }
 
   showTime(seconds: number) {
-    const { seek, track } = this;
-    const at = Math.min(seconds, track.seconds);
+    const { seek, length } = this;
+    const at = Math.min(seconds, length);
     seek.value = String(at);
-    seek.setAttribute('aria-valuetext', `${clock(at)} of ${clock(track.seconds)}`);
+    seek.setAttribute('aria-valuetext', `${clock(at)} of ${clock(length)}`);
     this.screen.querySelector('.elapsed')!.textContent = clock(at);
-    this.drawWave(at / track.seconds);
+    this.drawWave(length ? at / length : 0);
+    this.drawZoom(seconds);
   }
 
   showState(status: string) {
     this.panel.toggleAttribute('data-playing', this.playing);
     this.play.setAttribute('aria-label', this.playing ? 'Pause' : 'Play');
+    this.panel.toggleAttribute('data-empty', !this.track);
+    for (const control of this.panel.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
+      'button, input'
+    )) {
+      control.disabled = !this.track;
+    }
     this.sync.setAttribute('aria-pressed', String(this.synced));
     this.screen.querySelector('.status')!.textContent = status;
   }
 
-  /** Turns the platter to where the music is */
-  spin() {
-    if (this.playing && !this.turning) {
-      this.turn(this.audio.currentTime);
+  /** Moves the waveform to where the music is */
+  follow() {
+    if (this.playing && !this.held) {
+      this.drawZoom(this.audio.currentTime);
     }
-  }
-
-  private turn(seconds: number) {
-    this.platter.style.rotate = `${(seconds * TURNTABLE) % 360}deg`;
   }
 
   /** How loud a channel is now, where 1 is 0 VU */
@@ -287,19 +285,24 @@ class Deck {
 
   /** The meters and the waveform work without the sound itself, which plays on when a phone is locked */
   private async loadLevels(track: Track) {
-    this.levels = new Uint8Array();
     this.measureWave();
     try {
-      const response = await fetch(`${track.file}.vu`);
-      const levels = new Uint8Array(await response.arrayBuffer());
-      if (!response.ok || track !== this.track) {
+      const [levels, peaks] = await Promise.all(
+        ['vu', 'wave'].map(async (kind) => {
+          const response = await fetch(`${track.file}.${kind}`);
+          return response.ok ? new Uint8Array(await response.arrayBuffer()) : new Uint8Array();
+        })
+      );
+      if (track !== this.track) {
         return;
       }
       this.levels = levels;
+      this.peaks = peaks;
+      this.loudest = voltage(peaks.slice().sort()[Math.floor(peaks.length * 0.995)] ?? 0) || 1;
       // As a DJ sets the gain of each track, so that only its loudest parts reach the red
       this.reference = voltage(levels.slice().sort()[Math.floor(levels.length * 0.9)]) || 1;
       this.measureWave();
-      this.showTime(Number(this.seek.value));
+      this.showTime(this.audio.currentTime);
     } catch {
       // The track plays without them
     }
@@ -307,8 +310,10 @@ class Deck {
 
   private measureWave() {
     const { canvas, levels } = this;
-    canvas.width = Math.max(1, Math.round(canvas.clientWidth / PIXEL));
-    canvas.height = Math.max(1, Math.round(canvas.clientHeight / PIXEL));
+    for (const each of [canvas, this.zoom]) {
+      each.width = Math.max(1, Math.round(each.clientWidth / PIXEL));
+      each.height = Math.max(1, Math.round(each.clientHeight / PIXEL));
+    }
     const count = Math.floor(canvas.width / 3);
     const moments = levels.length / 2;
     const columns = Array.from({ length: count }, (_, index) => {
@@ -326,7 +331,7 @@ class Deck {
     const { canvas, cue } = this;
     const { width, height } = canvas;
     const played = Math.round(part * width);
-    const mark = Math.round((cue / this.track.seconds) * width);
+    const mark = Math.round((cue / (this.length || 1)) * width);
     const state = `${played} ${mark}`;
     if (state === this.drawn) {
       return;
@@ -347,6 +352,64 @@ class Deck {
     context.fillStyle = '#fff';
     context.fillRect(Math.min(played, width - 2), 0, 2, height);
   }
+
+  /** The seconds around the playhead, which is in the middle, with a line on every beat */
+  private drawZoom(seconds: number) {
+    const { zoom, peaks, loudest, cue, track } = this;
+    const { width, height } = zoom;
+    const context = zoom.getContext('2d')!;
+    if (!track) {
+      context.clearRect(0, 0, width, height);
+      return;
+    }
+    const { color, borderTopColor, outlineColor } = getComputedStyle(zoom);
+    // Seconds of the listener and not of the track, so that the beats of two synced tracks are as far apart
+    const step = (ZOOM_SECONDS * this.rate) / width;
+    const middle = Math.floor(width / 2);
+    // The columns stay on the same places of the track, or their heights would flicker
+    const first = Math.round(seconds / step) - middle;
+    context.clearRect(0, 0, width, height);
+
+    const bars = (band: number, colour: string) => {
+      context.fillStyle = colour;
+      for (let x = 0; x < width; x++) {
+        const from = Math.floor((first + x) * step * PEAKS_PER_SECOND);
+        const to = Math.max(from + 1, Math.floor((first + x + 1) * step * PEAKS_PER_SECOND));
+        let level = 0;
+        for (let at = Math.max(0, from); at < to; at++) {
+          level = Math.max(level, peaks[at * 2 + band] ?? 0);
+        }
+        const tall = Math.round((Math.min(1, voltage(level) / loudest) * (height - 6)) / 2) * 2;
+        context.fillRect(x, (height - tall) / 2, 1, tall);
+      }
+    };
+    bars(1, borderTopColor);
+    bars(0, color);
+
+    if (track.bpm && track.beat !== undefined) {
+      const beat = 60 / track.bpm;
+      context.fillStyle = '#fff';
+      const last = Math.min((first + width) * step, track.seconds);
+      for (
+        let n = Math.max(0, Math.ceil((first * step - track.beat) / beat));
+        track.beat + n * beat < last;
+        n++
+      ) {
+        const x = Math.round((track.beat + n * beat) / step) - first;
+        context.globalAlpha = 0.45;
+        context.fillRect(x, 0, 1, height);
+        context.globalAlpha = 1;
+        context.fillRect(x - 1, 0, 3, 3);
+        context.fillRect(x - 1, height - 3, 3, 3);
+      }
+    }
+    if (cue > 0) {
+      context.fillStyle = outlineColor;
+      context.fillRect(Math.round(cue / step) - first, 0, 2, height);
+    }
+    context.fillStyle = '#ff3b30';
+    context.fillRect(middle, 0, 1, height);
+  }
 }
 
 export const jukebox = (root: HTMLElement) => {
@@ -358,7 +421,7 @@ export const jukebox = (root: HTMLElement) => {
   const volume = find<HTMLInputElement>('.volume input');
   const mixButton = find<HTMLButtonElement>('.mix');
   const error = find('.error');
-  const needles = [...root.querySelectorAll<SVGLineElement>('.needle')];
+  const meters = [...root.querySelectorAll<HTMLElement>('.meter')];
   const still = matchMedia('(prefers-reduced-motion: reduce)');
 
   const probe = document.createElement('audio');
@@ -372,12 +435,13 @@ export const jukebox = (root: HTMLElement) => {
   const decks = [a, b];
   const other = (deck: Deck) => (deck === a ? b : a);
 
-  /** The side that is heard, or would be */
+  /** The side that is heard, or would be. It is never empty. */
   const live = () => {
     if (a.playing !== b.playing) {
       return a.playing ? a : b;
     }
-    return Number(crossfader.value) <= 50 ? a : b;
+    const side = Number(crossfader.value) <= 50 ? a : b;
+    return side.track ? side : other(side);
   };
 
   // --- Mixer ---
@@ -405,19 +469,6 @@ export const jukebox = (root: HTMLElement) => {
     }
   };
 
-  const applyKnobs = () => {
-    for (const { knobs, filters } of decks) {
-      knobs.forEach((knob, index) => {
-        const value = Number(knob.value);
-        // Down it takes the sound away, up it adds a little
-        const decibels = (value / 100) * (value < 0 ? 26 : 6);
-        knob.style.setProperty('--turn', `${value * 1.35}deg`);
-        knob.setAttribute('aria-valuetext', `${decibels > 0 ? '+' : ''}${Math.round(decibels)} dB`);
-        filters[index]?.gain.setTargetAtTime(decibels, context!.currentTime, 0.01);
-      });
-    }
-  };
-
   /** Takes the sound of both sides through the Web Audio API. There is no way back. */
   const route = () => {
     if (context) {
@@ -430,28 +481,15 @@ export const jukebox = (root: HTMLElement) => {
     }
     context = new AudioContext();
     for (const deck of decks) {
-      const kinds = [
-        ['highshelf', 4000],
-        ['peaking', 1000],
-        ['lowshelf', 220],
-      ] as const;
-      deck.filters = kinds.map(([type, frequency]) => {
-        const filter = context!.createBiquadFilter();
-        filter.type = type;
-        filter.frequency.value = frequency;
-        filter.Q.value = 0.7;
-        return filter;
-      });
       deck.output = context.createGain();
       deck.output.gain.value = gainOf(deck);
       deck.audio.volume = 1;
       let node: AudioNode = context.createMediaElementSource(deck.audio);
-      for (const next of [...deck.filters, deck.output, context.destination]) {
+      for (const next of [deck.output, context.destination]) {
         node = node.connect(next);
       }
     }
     applyVolume();
-    applyKnobs();
     context.resume();
   };
 
@@ -468,10 +506,10 @@ export const jukebox = (root: HTMLElement) => {
     const playing = decks.some((deck) => deck.playing);
     root.toggleAttribute('data-playing', playing);
     for (const deck of decks) {
-      deck.showState(deck.playing ? 'Playing' : playing ? 'Next' : '');
+      deck.showState(deck.playing ? 'Playing' : deck.chosen && playing ? 'Next' : '');
       deck.sync.disabled = !canSync(deck);
     }
-    mixButton.disabled = !playing || !!mixing;
+    mixButton.disabled = !playing || !!mixing || !other(on).track;
     mixButton.toggleAttribute('data-on', !!mixing);
     for (const track of tracks) {
       const sides = decks.filter((deck) => deck.track === track).map(({ side }) => side);
@@ -488,7 +526,7 @@ export const jukebox = (root: HTMLElement) => {
       }
     }
     if ('mediaSession' in navigator) {
-      const { title, album } = on.track;
+      const { title, album } = on.track!;
       navigator.mediaSession.metadata = new MediaMetadata({
         title,
         artist: 'Monolith Resistor',
@@ -503,26 +541,16 @@ export const jukebox = (root: HTMLElement) => {
   const following = (track: Track, by = 1) =>
     tracks[(tracks.indexOf(track) + by + tracks.length) % tracks.length];
 
-  /** Puts what comes after the track of the other side on this one */
-  const loadNext = (deck: Deck) => deck.load(following(other(deck).track));
-
-  /** Puts a track on a side, and what comes after it on the other one if nothing was chosen for it */
   const load = (deck: Deck, track: Track) => {
     error.textContent = '';
     deck.load(track);
-    const idle = other(deck);
-    if (!idle.playing && !idle.chosen) {
-      loadNext(idle);
-    }
     showState();
   };
 
   const start = (deck: Deck) => {
     const idle = other(deck);
-    if (deck.audio.error) {
-      const { track } = deck;
-      error.textContent = '';
-      deck.load(track);
+    if (deck.audio.error && deck.track) {
+      load(deck, deck.track);
     }
     deck.chosen = false;
     if (idle.playing) {
@@ -543,9 +571,9 @@ export const jukebox = (root: HTMLElement) => {
   /** The tempo at which this side is as fast as the other one, in percent */
   const matching = (deck: Deck) => {
     const lead = other(deck);
-    return deck.track.bpm && lead.track.bpm
-      ? ((lead.rate * lead.track.bpm) / deck.track.bpm - 1) * 100
-      : undefined;
+    const own = deck.track?.bpm;
+    const wanted = lead.track?.bpm;
+    return own && wanted ? ((lead.rate * wanted) / own - 1) * 100 : undefined;
   };
   const canSync = (deck: Deck) => Math.abs(matching(deck) ?? Infinity) <= RANGE;
 
@@ -554,8 +582,9 @@ export const jukebox = (root: HTMLElement) => {
     if (deck.synced) {
       other(deck).synced = false;
       deck.gliding = false;
-      deck.borrowed = true;
       deck.showRate(matching(deck)!);
+    } else {
+      deck.gliding = deck.percent !== 0;
     }
     showState();
   };
@@ -565,28 +594,29 @@ export const jukebox = (root: HTMLElement) => {
     const lead = other(deck);
     const percent = matching(deck);
     if (percent === undefined || Math.abs(percent) > RANGE) {
-      deck.synced = false;
-      showState();
+      setSync(deck, false);
       return;
     }
     if (Math.abs(percent - deck.percent) > 0.001) {
       deck.showRate(percent);
     }
-    const { audio, track } = deck;
+    const { audio } = deck;
+    const length = 60 / deck.track!.bpm!;
     if (!deck.playing || !lead.playing || audio.seeking || lead.audio.seeking || audio.readyState < 3) {
       return;
     }
-    const phase = ({ audio, track }: Deck) => ((audio.currentTime - (track.beat ?? 0)) * track.bpm!) / 60;
+    const phase = ({ audio, track }: Deck) =>
+      ((audio.currentTime - (track?.beat ?? 0)) * (track?.bpm ?? 0)) / 60;
     const beats = phase(lead) - phase(deck);
-    const late = ((beats - Math.round(beats)) * 60) / track.bpm!;
-    if (Math.abs(late) > 0.05 && now - deck.aligned > 1000) {
+    const late = (beats - Math.round(beats)) * length;
+    if (Math.abs(late) > 0.06 && now - deck.aligned > 1000) {
       deck.aligned = now;
       const time = audio.currentTime + late;
-      audio.currentTime = time < 0 ? time + 60 / track.bpm! : time;
+      audio.currentTime = time < 0 ? time + length : time;
       return;
     }
-    // A little faster or slower than the other side until the beats meet, too little to be heard
-    const rate = (1 + percent / 100) * (1 + clamp(late * 0.5, 0.01));
+    // A little faster or slower than the other side until the beats meet
+    const rate = (1 + percent / 100) * (1 + clamp(late, 0.03));
     if (Math.abs(rate - audio.playbackRate) > 0.0002) {
       audio.playbackRate = rate;
     }
@@ -596,10 +626,10 @@ export const jukebox = (root: HTMLElement) => {
 
   const mix = () => {
     const from = live();
-    if (!from.playing || mixing) {
+    const to = other(from);
+    if (!from.playing || !to.track || mixing) {
       return;
     }
-    const to = other(from);
     setSync(to, true);
     if (!canSetVolume) {
       route();
@@ -616,11 +646,9 @@ export const jukebox = (root: HTMLElement) => {
     const from = other(to);
     mixing = undefined;
     to.synced = false;
-    to.gliding = to.borrowed;
+    to.gliding = to.percent !== 0;
     from.audio.pause();
-    if (!from.chosen) {
-      loadNext(from);
-    }
+    from.eject();
     showState();
   };
 
@@ -649,7 +677,7 @@ export const jukebox = (root: HTMLElement) => {
         const next = deck.percent - clamp(deck.percent, seconds);
         deck.showRate(next);
         if (next === 0) {
-          deck.gliding = deck.borrowed = false;
+          deck.gliding = false;
         }
       }
     }
@@ -659,24 +687,34 @@ export const jukebox = (root: HTMLElement) => {
     }
   };
 
-  // --- Meters and platters ---
+  // --- Meters and waveforms ---
 
-  const swing = [0, 0];
+  /** What the lamps show, in decibels over 0 VU, and the highest of the last moments */
+  const lamps = meters.map(() => ({ level: METER_FLOOR, peak: METER_FLOOR, since: 0 }));
+  const partOf = (decibels: number) =>
+    Math.max(0, Math.min(1, (Math.round(decibels) - METER_FLOOR) / (METER_TOP - METER_FLOOR)));
   let frame = 0;
   let before = 0;
   const animate = (now: number) => {
-    // The needle of a VU meter takes 0.3 seconds to reach its place
-    const share = 1 - Math.exp(-Math.min(now - before, 100) / 70);
+    const seconds = Math.min(now - before, 100) / 1000;
     before = now;
-    needles.forEach((needle, channel) => {
-      const level = Math.hypot(...decks.map((deck) => deck.levelOf(channel) * gainOf(deck)));
-      swing[channel] += (level - swing[channel]) * share;
-      // 0 VU is 3 dB below the end of the scale
-      const angle = -45 + 90 * Math.min(1.04, swing[channel] * 10 ** (-3 / 20));
-      needle.style.transform = `rotate(${angle.toFixed(1)}deg)`;
+    meters.forEach((meter, channel) => {
+      const lamp = lamps[channel];
+      const loudness = Math.hypot(...decks.map((deck) => deck.levelOf(channel) * gainOf(deck)));
+      const level = Math.max(METER_FLOOR, 20 * Math.log10(loudness || 1e-9));
+      // Up at once, and down 30 decibels in a second. The highest lamp stays for a second.
+      lamp.level = Math.max(level, lamp.level - 30 * seconds);
+      if (lamp.level >= lamp.peak || now - lamp.since > 1000) {
+        lamp.peak = Math.max(lamp.level, lamp.peak - 30 * seconds);
+        if (lamp.level >= lamp.peak) {
+          lamp.since = now;
+        }
+      }
+      meter.style.setProperty('--level', String(partOf(lamp.level)));
+      meter.style.setProperty('--peak', String(partOf(lamp.peak)));
     });
-    decks.forEach((deck) => deck.spin());
-    const moving = decks.some((deck) => deck.playing) || Math.max(...swing) > 0.005;
+    decks.forEach((deck) => deck.follow());
+    const moving = decks.some((deck) => deck.playing) || lamps.some(({ peak }) => peak > METER_FLOOR);
     frame = moving ? requestAnimationFrame(animate) : 0;
   };
   const startAnimation = () => {
@@ -689,7 +727,7 @@ export const jukebox = (root: HTMLElement) => {
     if (still.matches) {
       cancelAnimationFrame(frame);
       frame = 0;
-      needles.forEach((needle) => (needle.style.transform = ''));
+      meters.forEach((meter) => meter.removeAttribute('style'));
     } else if (decks.some((deck) => deck.playing)) {
       startAnimation();
     }
@@ -698,6 +736,9 @@ export const jukebox = (root: HTMLElement) => {
   // --- Controls ---
 
   const skip = (deck: Deck, by: number) => {
+    if (!deck.track) {
+      return;
+    }
     const wasPlaying = deck.playing;
     // As on a CD player, the first press goes back to the beginning of the track
     const step = by < 0 && deck.audio.currentTime > 3 ? 0 : by;
@@ -771,37 +812,6 @@ export const jukebox = (root: HTMLElement) => {
       button.addEventListener('click', () => skip(deck, Number(button.dataset.skip)));
     }
 
-    deck.knobs.forEach((knob) => {
-      knob.addEventListener('input', () => {
-        route();
-        applyKnobs();
-      });
-      // Turned by dragging up and down. The arrow keys work as in any slider.
-      const holder = knob.parentElement!;
-      let held: { y: number; value: number } | undefined;
-      holder.addEventListener('pointerdown', (event) => {
-        event.preventDefault();
-        knob.focus({ preventScroll: true });
-        holder.setPointerCapture(event.pointerId);
-        held = { y: event.clientY, value: Number(knob.value) };
-      });
-      holder.addEventListener('pointermove', (event) => {
-        if (held) {
-          const value = held.value + (held.y - event.clientY) * 1.5;
-          // The middle is easy to find
-          knob.value = String(Math.abs(value) < 8 ? 0 : value);
-          knob.dispatchEvent(new Event('input'));
-        }
-      });
-      for (const type of ['pointerup', 'pointercancel']) {
-        holder.addEventListener(type, () => (held = undefined));
-      }
-      holder.addEventListener('dblclick', () => {
-        knob.value = '0';
-        knob.dispatchEvent(new Event('input'));
-      });
-    });
-
     audio.addEventListener('play', () => {
       showState();
       startAnimation();
@@ -828,32 +838,35 @@ export const jukebox = (root: HTMLElement) => {
         // The other side has already taken over
         mixing = undefined;
         next.synced = false;
-        next.gliding = next.borrowed;
+        next.gliding = next.percent !== 0;
         setCrossfader(placeOf(next));
-        loadNext(deck);
+        deck.eject();
         showState();
         return;
       }
+      const { track } = deck;
+      if (!track) {
+        return;
+      }
       if (!next.chosen) {
-        loadNext(next);
+        next.load(following(track));
       }
       // The list turns to the next record with the music, unless another one is looked at
-      if (!deck.track.album.element.hidden) {
-        showAlbum(next.track.album);
+      if (!track.album.element.hidden) {
+        showAlbum(next.track!.album);
       }
       const reason = await start(next);
       if (reason instanceof DOMException && reason.name === 'NotAllowedError') {
         // A locked phone may let only the side play that has already been playing
-        deck.load(next.track);
+        deck.load(next.track!);
+        next.eject();
         start(deck);
-        loadNext(next);
       } else if (!deck.playing) {
-        loadNext(deck);
+        deck.eject();
       }
       showState();
     });
   }
-  root.addEventListener('tempo', showState);
 
   if ('mediaSession' in navigator) {
     const { mediaSession } = navigator;
@@ -864,10 +877,8 @@ export const jukebox = (root: HTMLElement) => {
     mediaSession.setActionHandler('seekto', ({ seekTime }) => live().moveTo(seekTime ?? 0));
   }
 
-  b.track = tracks[0];
+  b.eject();
   a.load(tracks[0]);
-  loadNext(b);
   applyVolume();
-  applyKnobs();
   showState();
 };

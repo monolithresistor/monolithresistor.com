@@ -382,7 +382,7 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
     const tracks = (page: Page) => page.locator('.jukebox ol button:visible');
     const current = (page: Page) => page.locator('.jukebox [aria-current]');
     const deck = (page: Page, side = 'A') => page.locator(`.jukebox .deck[data-side="${side}"]`);
-    const screen = (page: Page, side = 'A') => page.locator(`.jukebox .screen[data-side="${side}"]`);
+    const screen = (page: Page, side = 'A') => deck(page, side).locator('.screen');
     const sound = (page: Page, side = 'A') => deck(page, side).locator('audio');
     const position = (page: Page, side = 'A') =>
       sound(page, side).evaluate((audio: HTMLAudioElement) => audio.currentTime);
@@ -429,6 +429,9 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
         const levels = await (await request.get(`${file}.vu`)).body();
         const [minutes, seconds] = lengths[files.indexOf(file)].split(':').map(Number);
         expect(Math.abs(levels.length / 40 - minutes * 60 - seconds), `${file}.vu`).toBeLessThan(1);
+        // Two bands 100 times a second
+        const wave = await (await request.get(`${file}.wave`)).body();
+        expect(Math.abs(wave.length / 200 - levels.length / 40), `${file}.wave`).toBeLessThan(0.1);
       }
     });
 
@@ -460,22 +463,25 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
     test('goes on by itself, from the last track to the next record', async ({ page }) => {
       await page.goto(path);
       await tracks(page).first().click();
-      await expect(song(page, 'B')).toHaveText(first.tracks[1].title);
+      // The other deck stays empty until then
+      await expect(song(page, 'B')).toHaveText('Empty');
+      await expect(deck(page, 'B').getByRole('button', { name: 'Play' })).toBeDisabled();
+      await expect(page.locator('.jukebox .mix')).toBeDisabled();
       await expect.poll(() => position(page)).toBeGreaterThan(0);
       await toEnd(page);
       await expect.poll(() => position(page, 'B')).toBeGreaterThan(0);
       await expect(current(page).locator('.name')).toHaveText(first.tracks[1].title);
-      // The free deck gets the track after that, and the other one is heard
-      await expect(song(page)).toHaveText(first.tracks[2].title);
+      await expect(song(page, 'B')).toHaveText(first.tracks[1].title);
+      await expect(song(page)).toHaveText('Empty');
       await expect(crossfader(page)).toHaveValue('100');
 
       await deck(page, 'B').locator('.play').click();
       await tracks(page).last().click();
       await expect.poll(() => position(page, 'B')).toBeGreaterThan(0);
       const after = second ?? first;
-      await expect(song(page)).toHaveText(after.tracks[0].title);
       await toEnd(page, 'B');
       await expect.poll(() => position(page)).toBeGreaterThan(0);
+      await expect(song(page)).toHaveText(after.tracks[0].title);
       await expect(page.locator('.jukebox h3:visible')).toHaveText(after.title);
       await expect(screen(page).locator('.from')).toHaveText(after.title);
     });
@@ -511,6 +517,10 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
       await tracks(page).nth(from).click();
       await expect.poll(() => position(page)).toBeGreaterThan(0);
       await seekbar(page).fill('60');
+      await tracks(page)
+        .nth(from + 1)
+        .click();
+      await expect(song(page, 'B')).toHaveText(first.tracks[from + 1].title);
       await page.locator('.jukebox .mix').click();
       await expect(deck(page, 'B')).toHaveAttribute('data-playing');
       await expect.poll(async () => Number(await crossfader(page).inputValue())).toBeGreaterThan(40);
@@ -522,17 +532,21 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
         },
         [exact(from), exact(from + 1)]
       );
-      expect(Math.abs(late)).toBeLessThan(0.04);
+      expect(Math.abs(late)).toBeLessThan(0.03);
 
       await expect(crossfader(page)).toHaveValue('100', { timeout: 10_000 });
       await expect(deck(page)).not.toHaveAttribute('data-playing');
-      await expect(song(page)).toHaveText(first.tracks[from + 2].title);
+      await expect(song(page)).toHaveText('Empty');
       await expect(current(page).locator('.name')).toHaveText(first.tracks[from + 1].title);
       // The tempo goes back to that of the track
-      await expect(deck(page, 'B').locator('.percent')).toHaveText('0.0%', { timeout: 12_000 });
+      await expect
+        .poll(() => sound(page, 'B').evaluate((audio: HTMLAudioElement) => audio.playbackRate), {
+          timeout: 12_000,
+        })
+        .toBe(1);
     });
 
-    test('has a crossfader and an equalizer', async ({ page }) => {
+    test('has a crossfader', async ({ page }) => {
       await page.goto(path);
       const volumes = () =>
         page.locator('.jukebox audio').evaluateAll((els) => els.map((el) => (el as HTMLAudioElement).volume));
@@ -542,36 +556,59 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
       for (const value of await volumes()) {
         expect(value).toBeCloseTo(Math.SQRT1_2, 2);
       }
-      await crossfader(page).fill('0');
-
-      // Turned down with the mouse, and the music plays on
-      const knob = page.getByRole('group', { name: 'Equalizer A' }).getByRole('slider', { name: 'Low' });
-      const dial = page.locator('.jukebox .eq[data-side="A"] .dial').last();
-      await dial.scrollIntoViewIfNeeded();
-      const box = (await dial.boundingBox())!;
-      await page.mouse.move(box.x + 10, box.y + 10);
-      await page.mouse.down();
-      await page.mouse.move(box.x + 10, box.y + 90);
-      await page.mouse.up();
-      expect(Number(await knob.inputValue())).toBe(-100);
-      const before = await position(page);
-      await expect.poll(() => position(page)).toBeGreaterThan(before + 0.3);
     });
 
-    test('moves the needles of the VU meters with the music', async ({ page }) => {
+    test('lights the VU meters with the music', async ({ page }) => {
       await page.goto(path);
-      const angles = () =>
+      const levels = () =>
         page
-          .locator('.jukebox .needle')
+          .locator('.jukebox .meter')
           .evaluateAll((els) =>
-            els.map((el) => parseFloat((el as SVGElement).style.transform.replace('rotate(', '')) || -45)
+            els.map((el) => Number((el as HTMLElement).style.getPropertyValue('--level')))
           );
-      expect(await angles()).toEqual([-45, -45]);
+      expect(await levels()).toEqual([0, 0]);
       await tracks(page).first().click();
       await seekbar(page).fill('120');
-      await expect.poll(async () => Math.min(...(await angles()))).toBeGreaterThan(-25);
+      await expect.poll(async () => Math.min(...(await levels()))).toBeGreaterThan(0.5);
       await deck(page).locator('.play').click();
-      await expect.poll(async () => Math.max(...(await angles()))).toBeLessThan(-44);
+      await expect.poll(async () => Math.max(...(await levels()))).toBe(0);
+    });
+
+    test('shows the beats in a waveform that moves and can be pulled', async ({ page }) => {
+      await page.goto(path);
+      const zoom = page.locator('.jukebox .zoom[data-side="A"] canvas');
+      await zoom.scrollIntoViewIfNeeded();
+      /** The columns with the mark of a beat at the top */
+      const marks = () =>
+        zoom.evaluate((el: HTMLCanvasElement) => {
+          const { data } = el.getContext('2d')!.getImageData(0, 0, el.width, 1);
+          return Array.from({ length: el.width }, (_, x) => x).filter(
+            (x) => data[x * 4] === 255 && data[x * 4 + 2] === 255 && data[x * 4 - 4] !== 255
+          );
+        });
+      await tracks(page).first().click();
+      await expect.poll(() => position(page)).toBeGreaterThan(0);
+      await deck(page).locator('.play').click();
+      await seekbar(page).fill('60');
+      // Eight seconds are shown
+      const beats = (8 * first.tracks[0].bpm!) / 60;
+      await expect.poll(async () => Math.abs((await marks()).length - beats)).toBeLessThanOrEqual(1);
+
+      const still = await marks();
+      await deck(page).locator('.play').click();
+      await expect.poll(marks).not.toEqual(still);
+      await deck(page).locator('.play').click();
+
+      // An eighth of the width is one second
+      await seekbar(page).fill('60');
+      await zoom.scrollIntoViewIfNeeded();
+      const box = (await zoom.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.4, box.y + 20);
+      await page.mouse.move(box.x + box.width * 0.375, box.y + 20);
+      await page.mouse.up();
+      expect(await position(page)).toBeCloseTo(61, 1);
     });
 
     test('draws the waveform and seeks where it is clicked', async ({ page }) => {
@@ -600,44 +637,36 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
       expect(await position(page)).toBeLessThan(half + 10);
     });
 
-    test('has a cue point, a tempo and a jog wheel', async ({ page }) => {
+    test('has a cue point and sync', async ({ page }) => {
       await page.goto(path);
-      const jukebox = page.locator('.jukebox');
       const cue = deck(page).getByRole('button', { name: 'Cue' });
-      const seek = seekbar(page);
       await tracks(page).first().click();
       await expect.poll(() => position(page)).toBeGreaterThan(0);
       await deck(page).locator('.play').click();
-      await seek.fill('60');
+      await seekbar(page).fill('60');
       await cue.click();
-      await seek.fill('90');
+      await seekbar(page).fill('90');
       await deck(page).locator('.play').click();
       await expect.poll(() => position(page)).toBeGreaterThan(90.2);
       await cue.click();
-      await expect(jukebox).not.toHaveAttribute('data-playing');
+      await expect(deck(page)).not.toHaveAttribute('data-playing');
       expect(await position(page)).toBeCloseTo(60, 1);
 
-      // A quarter of a turn of a record at 33⅓ rounds a minute is 0.45 seconds
-      const box = (await deck(page).locator('.jog').boundingBox())!;
-      const [x, y, radius] = [box.x + box.width / 2, box.y + box.height / 2, box.width * 0.4];
-      await page.mouse.move(x, y - radius);
-      await page.mouse.down();
-      await page.mouse.move(x + radius * 0.7, y - radius * 0.7);
-      await page.mouse.move(x + radius, y);
-      await page.mouse.up();
-      expect(await position(page)).toBeCloseTo(60.45, 1);
-
-      const rate = () => sound(page).evaluate((audio: HTMLAudioElement) => audio.playbackRate);
-      await deck(page).getByRole('slider', { name: 'Tempo' }).fill('5');
-      expect(await rate()).toBeCloseTo(1.05);
-      await expect(screen(page).locator('.bpm')).toHaveText(
-        `${(first.tracks[0].bpm! * 1.05).toFixed(1)} BPM`
+      // The other side takes the tempo of this one
+      const near = first.tracks.findIndex(
+        ({ bpm }, index) =>
+          bpm && first.tracks[index + 1]?.bpm && Math.abs(first.tracks[index + 1].bpm! / bpm - 1) < 0.1
       );
-      // The tempo stays when the track changes, until it is reset
-      await deck(page).getByRole('button', { name: 'Next track' }).click();
-      expect(await rate()).toBeCloseTo(1.05);
-      await deck(page).getByRole('button', { name: 'Reset the tempo' }).click();
-      expect(await rate()).toBe(1);
+      await tracks(page).nth(near).click();
+      await tracks(page)
+        .nth(near + 1)
+        .click();
+      const sync = deck(page, 'B').getByRole('button', { name: 'Sync' });
+      await sync.click();
+      await expect(sync).toHaveAttribute('aria-pressed', 'true');
+      const rate = () => sound(page, 'B').evaluate((audio: HTMLAudioElement) => audio.playbackRate);
+      expect(await rate()).toBeCloseTo(first.tracks[near].bpm! / first.tracks[near + 1].bpm!, 3);
+      await expect(screen(page, 'B').locator('.bpm')).toHaveText(`${first.tracks[near].bpm!.toFixed(1)} BPM`);
     });
 
     test('tells if a track does not load', async ({ page }) => {

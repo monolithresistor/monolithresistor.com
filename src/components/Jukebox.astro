@@ -8,7 +8,7 @@ interface Props {
   albums: CollectionEntry<'pages'>['data']['albums'];
 }
 
-const FORMATS = ['webm', 'mp3', 'vu'];
+const FORMATS = ['webm', 'mp3', 'vu', 'wave'];
 
 const albums = Astro.props.albums.map((album) => ({
   ...album,
@@ -28,17 +28,9 @@ const albums = Astro.props.albums.map((album) => ({
 /** What each deck has at first. The script loads what comes next. */
 const [first] = albums;
 const SIDES = ['A', 'B'];
-const EQUALIZER = ['High', 'Mid', 'Low'];
 
-/** Where the needle of a VU meter points, in degrees from straight up. The scale is that of the voltage. */
-const angleOf = (vu: number) => -45 + 90 * 10 ** ((vu - 3) / 20);
-const at = (vu: number, radius: number) => {
-  const angle = (angleOf(vu) * Math.PI) / 180;
-  return [100 + radius * Math.sin(angle), 130 - radius * Math.cos(angle)].map((value) => value.toFixed(1));
-};
-const arc = (from: number, to: number) => `M${at(from, 96)}A96 96 0 0 1 ${at(to, 96)}`;
-const MARKS = [-20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3];
-const LABELS = [-20, -10, -7, -5, -3, 0, 3];
+/** The scale of the meters. The script lights the lamps from -24 to +6. */
+const SCALE = [-20, -15, -10, -5, 0, 5];
 ---
 
 <section class="jukebox wrapper" aria-labelledby="jukebox-title">
@@ -46,134 +38,101 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
     Monolith Jukebox
   </h2>
   <div class="box">
-    <div class="screens">
+    {/* One under the other, so that the beats can be compared */}
+    <div class="zooms" aria-hidden="true">
       {SIDES.map((side) => (
-        <div class="screen" data-side={side}>
-          <span class="side" aria-hidden="true">
-            {side}
-          </span>
-          <div class="now">
-            <span class="song">{first.tracks[0].title}</span>
-            <span class="line">
-              <span class="status" aria-live="polite" />
-              <span class="from">{first.title}</span>
-            </span>
-          </div>
-          <div class="readout">
-            <span class="bpm">--- BPM</span>
-            <span class="time">
-              <span class="elapsed">0:00</span>/<span class="total">{first.tracks[0].length}</span>
-            </span>
-          </div>
-          <div class="wave">
-            <canvas aria-hidden="true" />
-            <input
-              class="seek"
-              type="range"
-              aria-label={`Position in track ${side}`}
-              min="0"
-              max={first.tracks[0].seconds}
-              step="1"
-              value="0"
-            />
-          </div>
+        <div class="zoom" data-side={side}>
+          <span class="side">{side}</span>
+          <canvas />
         </div>
       ))}
     </div>
 
-    <div class="controller">
+    <div class="decks">
       {SIDES.map((side) => (
         <div class="deck" data-side={side} role="group" aria-label={`Deck ${side}`}>
-          {/* Turned to move a little, as a record is by hand. The waveform does the same with a keyboard. */}
-          <div class="jog" aria-hidden="true">
-            <div class="platter">
-              <span class="label" />
+          <div class="screen">
+            <span class="side" aria-hidden="true">
+              {side}
+            </span>
+            <div class="now">
+              <span class="song">{first.tracks[0].title}</span>
+              <span class="line">
+                <span class="status" aria-live="polite" />
+                <span class="from">{first.title}</span>
+              </span>
             </div>
-          </div>
-          <div class="fader tempo">
-            <button type="button" class="percent" aria-label="Reset the tempo">
-              0.0%
-            </button>
-            <input type="range" aria-label="Tempo" min="-16" max="16" step="0.1" value="0" />
-            <span aria-hidden="true">Tempo</span>
+            <div class="readout">
+              <span class="bpm">--- BPM</span>
+              <span class="time">
+                <span class="elapsed">0:00</span>/<span class="total">{first.tracks[0].length}</span>
+              </span>
+            </div>
+            <div class="wave">
+              <canvas aria-hidden="true" />
+              <input
+                class="seek"
+                type="range"
+                aria-label={`Position in track ${side}`}
+                min="0"
+                max={first.tracks[0].seconds}
+                step="1"
+                value="0"
+              />
+            </div>
           </div>
           <div class="keys">
-            <button class="round cue" type="button">
+            <button class="key cue" type="button">
               Cue
             </button>
-            <button class="round play" type="button" aria-label="Play">
+            <button class="key play" type="button" aria-label="Play">
               <span class="icon" aria-hidden="true" />
             </button>
-            <div class="small">
-              <button class="key" type="button" data-skip="-1" aria-label="Previous track">
-                <span class="icon" aria-hidden="true" />
-              </button>
-              <button class="key sync" type="button" aria-pressed="false">
-                Sync
-              </button>
-              <button class="key" type="button" data-skip="1" aria-label="Next track">
-                <span class="icon" aria-hidden="true" />
-              </button>
-            </div>
+            <button class="key" type="button" data-skip="-1" aria-label="Previous track">
+              <span class="icon" aria-hidden="true" />
+            </button>
+            <button class="key sync" type="button" aria-pressed="false">
+              Sync
+            </button>
+            <button class="key" type="button" data-skip="1" aria-label="Next track">
+              <span class="icon" aria-hidden="true" />
+            </button>
           </div>
           <audio preload="none" />
         </div>
       ))}
-      <div class="mixer" role="group" aria-label="Mixer">
-        <div class="meters" aria-hidden="true">
-          {['L', 'R'].map((channel) => (
-            <svg class="vu" viewBox="0 0 200 104">
-              <path class="scale" d={arc(-20, 0)} />
-              <path class="scale over" d={arc(0, 3)} />
-              {MARKS.map((vu) => {
-                const [x1, y1] = at(vu, 96);
-                const [x2, y2] = at(vu, LABELS.includes(vu) ? 104 : 101);
-                return <line class:list={{ over: vu >= 0 }} x1={x1} y1={y1} x2={x2} y2={y2} />;
-              })}
-              {LABELS.map((vu) => {
-                const [x, y] = at(vu, 110);
-                return (
-                  <text class:list={{ over: vu >= 0 }} x={x} y={y}>
-                    {Math.abs(vu)}
-                  </text>
-                );
-              })}
-              <text class="unit" x="100" y="72">
-                VU
-              </text>
-              <text class="unit" x="12" y="96">
-                {channel}
-              </text>
-              <line class="needle" x1="100" y1="130" x2="100" y2="30" />
-            </svg>
-          ))}
-        </div>
-        <div class="channels">
-          {SIDES.map((side) => (
-            <div class="eq" data-side={side} role="group" aria-label={`Equalizer ${side}`}>
-              {EQUALIZER.map((band) => (
-                <label class="knob">
-                  <span class="dial">
-                    <input type="range" aria-label={band} min="-100" max="100" step="1" value="0" />
-                  </span>
-                  <span aria-hidden="true">{band}</span>
-                </label>
-              ))}
+    </div>
+
+    <div class="mixer" role="group" aria-label="Mixer">
+      <div class="meters" aria-hidden="true">
+        {['L', 'R'].map((channel) => (
+          <>
+            <span>{channel}</span>
+            <div class="meter">
+              <span class="lit" />
+              <span class="peak" />
             </div>
+          </>
+        ))}
+        <div class="scale">
+          {SCALE.map((decibels) => (
+            <span style={`left: ${((decibels + 24) / 30) * 100}%`}>
+              {decibels > 0 ? `+${decibels}` : decibels}
+            </span>
           ))}
-          <div class="fader volume">
-            <input type="range" aria-label="Volume" min="0" max="100" step="1" value="100" />
-            <span aria-hidden="true">Vol</span>
-          </div>
         </div>
-        <div class="crossfader">
-          <span aria-hidden="true">A</span>
-          <input type="range" aria-label="Crossfader" min="0" max="100" step="1" value="0" />
-          <span aria-hidden="true">B</span>
-        </div>
-        <button class="mix" type="button" disabled>
-          Mix
-        </button>
+      </div>
+      <div class="slider crossfader">
+        <span aria-hidden="true">A</span>
+        <input type="range" aria-label="Crossfader" min="0" max="100" step="1" value="0" />
+        <span aria-hidden="true">B</span>
+      </div>
+      <button class="mix" type="button" disabled>
+        Mix
+      </button>
+      <div class="slider volume">
+        <span aria-hidden="true">Vol</span>
+        <input type="range" aria-label="Volume" min="0" max="100" step="1" value="100" />
       </div>
     </div>
     <p class="hint">
@@ -203,7 +162,6 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
     {albums.map(({ title, about, cover, tracks }, index) => (
       <article class="album" data-title={title} hidden={index > 0}>
         <div class="sleeve">
-          <div class="disc" aria-hidden="true" />
           <div class="cover">
             {cover ? (
               <Image
@@ -246,7 +204,7 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
         </div>
       </article>
     ))}
-    <p class="version">MONOLITH JUKEBOX V3.0</p>
+    <p class="version">MONOLITH JUKEBOX V4.0</p>
   </div>
 </section>
 
@@ -369,85 +327,75 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
     image-rendering: pixelated;
   }
 
-  .screens {
+  .zooms {
+    display: grid;
+    gap: 3px;
+    margin-bottom: 0.5rem;
+    border: 3px solid #333;
+    background: #333;
+  }
+
+  .zoom {
+    position: relative;
+    height: 4rem;
+    background: #04140a;
+  }
+
+  .zoom canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    /* Colours of the script: the bass, what is above it, and the cue point */
+    color: var(--green);
+    border: 0 solid #17692f;
+    outline: 0 solid var(--amber);
+    image-rendering: pixelated;
+    cursor: grab;
+    touch-action: pan-y;
+  }
+
+  .zoom canvas:active {
+    cursor: grabbing;
+  }
+
+  .zoom .side {
+    position: absolute;
+    top: 0;
+    left: 0;
+    padding: 0 0.35rem;
+    color: var(--black);
+    background: var(--green);
+    font-size: 1.2rem;
+    pointer-events: none;
+  }
+
+  .decks {
     display: grid;
     gap: 0.5rem;
   }
 
-  .controller {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin-top: 0.5rem;
+  .deck {
+    min-width: 0;
     border: 3px solid #333;
     background: var(--panel);
   }
 
-  .deck {
-    display: grid;
-    grid-template:
-      'jog tempo' auto
-      'keys keys' auto / minmax(0, 1fr) auto;
-    gap: 0.6rem 0.2rem;
-    align-items: center;
-    padding: 0.5rem 0.3rem;
-  }
-
-  /* The other side is a mirror image */
-  .deck[data-side='B'] {
-    grid-template:
-      'tempo jog' auto
-      'keys keys' auto / auto minmax(0, 1fr);
-  }
-
   .keys {
-    display: flex;
-    flex-wrap: wrap;
-    grid-area: keys;
-    gap: 0.6rem;
-    justify-content: center;
-  }
-
-  .small {
     display: grid;
-    flex-basis: 100%;
-    grid-template-columns: repeat(3, auto);
-    gap: 0.3rem;
-    justify-content: center;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.4rem;
+    padding: 0.5rem;
   }
 
-  .small .key {
-    width: 1.8rem;
-    height: 1.8rem;
-  }
+  .key {
+    --lamp: var(--white);
 
-  .small .sync {
-    width: auto;
-    padding: 0 0.3rem;
-    font-size: 0.9rem;
-    text-transform: uppercase;
-  }
-
-  .sync[aria-pressed='true'] {
-    border-color: var(--green);
-    color: var(--black);
-    background: var(--green);
-  }
-
-  button:disabled {
-    opacity: 0.35;
-    cursor: default;
-  }
-
-  .round {
     display: grid;
     place-items: center;
-    width: 2.9rem;
-    height: 2.9rem;
-    border: 4px solid var(--lamp);
-    border-radius: 50%;
+    height: 2.6rem;
+    border: 3px solid var(--lamp);
     color: var(--lamp);
     background: var(--black);
-    font-size: 0.95rem;
     text-transform: uppercase;
   }
 
@@ -455,240 +403,108 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
     --lamp: var(--amber);
   }
 
-  .play {
+  .play,
+  .sync {
     --lamp: var(--green);
   }
 
-  .round:active,
+  .key:active,
+  .sync[aria-pressed='true'],
   [data-playing] > .keys .play {
     color: var(--black);
     background: var(--lamp);
-    box-shadow: 0 0 0.8rem var(--lamp);
   }
 
   /* A touch would leave the lamp on */
   @media (hover: hover) {
-    .round:hover {
+    .key:not(:disabled):hover {
       color: var(--black);
       background: var(--lamp);
     }
   }
 
-  .jog {
-    grid-area: jog;
-    justify-self: center;
-    width: min(100%, 11rem);
-    aspect-ratio: 1;
-    padding: 5%;
-    border-radius: 50%;
-    /* Dots around the edge, as on the platter of a turntable */
-    background: repeating-conic-gradient(#555 0 3deg, #222 3deg 6deg);
-    cursor: grab;
-    touch-action: none;
-  }
-
-  .jog:active {
-    cursor: grabbing;
-  }
-
-  .platter {
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: 100%;
-    height: 100%;
-    border-radius: 50%;
-    background: repeating-radial-gradient(circle, #101010 0 1.5%, #2c2c2c 2% 2.4%);
-  }
-
-  /* Shows how far the platter has turned */
-  .platter::before {
-    content: '';
-    position: absolute;
-    top: 2%;
-    left: calc(50% - 2px);
-    width: 4px;
-    height: 20%;
-    background: var(--white);
-  }
-
-  .label {
-    width: 46%;
-    aspect-ratio: 1;
-    border: 3px solid var(--black);
-    border-radius: 50%;
-    background: var(--accent) center / cover;
-  }
-
-  .fader {
-    display: grid;
-    gap: 0.4rem;
-    justify-items: center;
-    color: var(--dim);
-    font-size: 0.85rem;
-    text-transform: uppercase;
-  }
-
-  .fader input {
-    width: 2.2rem;
-    height: 9rem;
-    margin: 0;
-    /* The slot and the marks beside it */
-    background:
-      linear-gradient(#000, #000) center / 6px 100% no-repeat,
-      repeating-linear-gradient(#555 0 2px, transparent 2px calc((100% - 2px) / 8)) center / 1.8rem 100%
-        no-repeat;
-    cursor: pointer;
-    appearance: none;
-    writing-mode: vertical-lr;
-  }
-
-  .tempo {
-    grid-area: tempo;
-  }
-
-  .tempo input {
-    height: 6rem;
-  }
-
-  .percent {
-    /* As wide as the longest text, so that nothing moves */
-    width: 3em;
-    padding: 0.2rem 0;
-    white-space: nowrap;
-    color: var(--green);
-  }
-
-  .volume input {
-    height: 7rem;
-    /* Loudest at the top */
-    direction: rtl;
-  }
-
-  .fader input::-webkit-slider-thumb {
-    width: 2.2rem;
-    height: 1.1rem;
-    border: 2px solid var(--black);
-    border-radius: 0;
-    background: linear-gradient(#ccc 42%, var(--black) 42% 58%, #ccc 58%);
-    appearance: none;
-  }
-
-  .fader input::-moz-range-thumb {
-    box-sizing: border-box;
-    width: 2.2rem;
-    height: 1.1rem;
-    border: 2px solid var(--black);
-    border-radius: 0;
-    background: linear-gradient(#ccc 42%, var(--black) 42% 58%, #ccc 58%);
+  button:disabled {
+    opacity: 0.35;
+    cursor: default;
   }
 
   .mixer {
     display: grid;
-    grid-column: 1 / -1;
-    gap: 0.8rem;
-    justify-items: center;
-    padding: 0.8rem 0.5rem;
-    border-top: 3px solid #333;
-    background: #0c0c0c;
+    gap: 0.8rem 1.2rem;
+    align-items: center;
+    margin-top: 0.5rem;
+    padding: 0.7rem 0.5rem;
+    border: 3px solid #333;
+    background: var(--panel);
   }
 
   .meters {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.4rem;
-    width: 100%;
-    max-width: 22rem;
-  }
-
-  .channels {
-    display: flex;
-    gap: 0.8rem;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.25rem 0.5rem;
     align-items: center;
-    justify-content: center;
-  }
-
-  .eq {
-    display: grid;
-    gap: 0.5rem;
-  }
-
-  .eq[data-side='B'] {
-    order: 1;
-  }
-
-  .knob {
-    display: grid;
-    gap: 0.15rem;
-    justify-items: center;
     color: var(--dim);
-    font-size: 0.75rem;
-    text-transform: uppercase;
-    touch-action: none;
-    cursor: ns-resize;
+    font-size: 0.85rem;
   }
 
-  .dial {
+  /* Thirty lamps of one decibel each */
+  .meter {
     position: relative;
-    width: 2rem;
-    height: 2rem;
-    border: 3px solid #555;
-    border-radius: 50%;
-    background: #222;
+    height: 0.9rem;
+    background: #2a2a2a;
+    mask: repeating-linear-gradient(to right, #000 0 calc(100% / 30 - 2px), transparent 0 calc(100% / 30));
   }
 
-  .dial:has(:focus-visible) {
-    outline: 3px solid var(--white);
-    outline-offset: 2px;
-  }
-
-  .dial input {
+  .lit,
+  .peak {
     position: absolute;
     inset: 0;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    /* The script gives the angle, and the mark is drawn below */
-    background: linear-gradient(var(--white), var(--white)) center 2px / 4px 40% no-repeat;
-    rotate: var(--turn, 0deg);
-    appearance: none;
-    outline: none;
-    pointer-events: none;
+    background: linear-gradient(to right, var(--green) 60%, var(--amber) 60% 80%, var(--red) 80%);
   }
 
-  .dial input::-webkit-slider-thumb {
-    opacity: 0;
+  .lit {
+    clip-path: inset(0 calc(100% - var(--level, 0) * 100%) 0 0);
   }
 
-  .dial input::-moz-range-thumb {
-    opacity: 0;
+  .peak {
+    clip-path: inset(0 calc(100% - var(--peak, 0) * 100%) 0 calc(var(--peak, 0) * 100% - 100% / 30));
   }
 
-  .crossfader {
+  .scale {
+    position: relative;
+    grid-column: 2;
+    height: 1em;
+  }
+
+  .scale span {
+    position: absolute;
+    translate: -50% 0;
+  }
+
+  .slider {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 0.5rem;
     align-items: center;
-    width: 100%;
-    max-width: 18rem;
     color: var(--green);
     font-family: var(--font-heading);
     font-size: 1.4rem;
+    text-transform: uppercase;
   }
 
-  .crossfader input {
+  .slider input {
     width: 100%;
     height: 2.2rem;
     margin: 0;
     background:
       linear-gradient(#000, #000) center / 100% 6px no-repeat,
       repeating-linear-gradient(to right, #555 0 2px, transparent 2px calc((100% - 2px) / 8)) center / 100%
-        1.8rem no-repeat;
+        1.4rem no-repeat;
     cursor: pointer;
     appearance: none;
   }
 
-  .crossfader input::-webkit-slider-thumb {
+  .slider input::-webkit-slider-thumb {
     width: 1.3rem;
     height: 2.2rem;
     border: 2px solid var(--black);
@@ -697,7 +513,7 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
     appearance: none;
   }
 
-  .crossfader input::-moz-range-thumb {
+  .slider input::-moz-range-thumb {
     box-sizing: border-box;
     width: 1.3rem;
     height: 2.2rem;
@@ -726,62 +542,6 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
     max-width: 38em;
     margin: 0.7rem 0 0;
     color: var(--dim);
-  }
-
-  .vu {
-    display: block;
-    width: 100%;
-    overflow: hidden;
-    border: 2px solid #444;
-    background: #f1e3b4;
-  }
-
-  .vu :is(path, line) {
-    fill: none;
-    stroke: #2a2210;
-    stroke-width: 1.5;
-  }
-
-  .vu .scale.over {
-    stroke-width: 5;
-  }
-
-  .vu .over {
-    stroke: #c3201a;
-  }
-
-  .vu text {
-    fill: #2a2210;
-    stroke: none;
-    font-size: 13px;
-    text-anchor: middle;
-  }
-
-  .vu text.over {
-    fill: #c3201a;
-    stroke: none;
-  }
-
-  .vu .unit {
-    font-size: 18px;
-  }
-
-  .vu .needle {
-    stroke-width: 2;
-    transform: rotate(-45deg);
-    transform-origin: 100px 130px;
-  }
-
-  .key {
-    display: grid;
-    place-items: center;
-    width: var(--tall);
-    height: var(--tall);
-    border: 3px solid var(--white);
-  }
-
-  .key:hover {
-    border-color: var(--accent);
   }
 
   .icon {
@@ -923,37 +683,13 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
     gap: 1.2rem;
   }
 
-  /* The record looks out of its sleeve on the right */
   .sleeve {
     position: relative;
-    width: 84%;
     max-width: 26rem;
   }
 
   .sleeve .cover {
     box-shadow: 0 0 0 2px var(--black);
-  }
-
-  .disc {
-    position: absolute;
-    inset: 2% -16% 2% auto;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background:
-      radial-gradient(circle, var(--black) 0 2%, var(--accent) 2.5% 17%, transparent 17.5%),
-      conic-gradient(
-        transparent 0 8%,
-        rgb(255 255 255 / 40%) 12%,
-        transparent 17% 58%,
-        rgb(255 255 255 / 40%) 62%,
-        transparent 67%
-      ),
-      repeating-radial-gradient(circle, #1a1a1a 0 1.5%, #444 2% 2.4%);
-  }
-
-  /* The record is on the turntable */
-  [data-on] .disc {
-    display: none;
   }
 
   h3 {
@@ -1031,8 +767,20 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
   }
 
   @container (min-width: 28rem) {
-    .screens {
+    .decks {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .mixer {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .meters {
+      grid-column: 1 / -1;
+    }
+
+    .volume {
+      grid-column: 1 / -1;
     }
 
     .album {
@@ -1042,47 +790,14 @@ const LABELS = [-20, -10, -7, -5, -3, 0, 3];
     }
   }
 
-  /* The mixer is between the decks */
   @container (min-width: 40rem) {
-    .controller {
-      grid-template-columns: minmax(0, 1fr) 15rem minmax(0, 1fr);
-    }
-
-    .small .key {
-      height: 2.2rem;
-    }
-
-    .small .key:not(.sync) {
-      width: 2.2rem;
-    }
-
-    .tempo input {
-      height: 8rem;
-    }
-
-    .deck {
-      align-content: center;
-      padding: 1rem;
-    }
-
-    .deck[data-side='A'] {
-      order: -1;
-    }
-
-    .deck[data-side='B'] {
-      order: 1;
-    }
-
-    .round {
-      width: 3.6rem;
-      height: 3.6rem;
-      font-size: 1.1rem;
-    }
-
     .mixer {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 3fr) auto minmax(0, 2fr);
+    }
+
+    .meters,
+    .volume {
       grid-column: auto;
-      border: solid #333;
-      border-width: 0 3px;
     }
   }
 </style>

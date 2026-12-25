@@ -16,7 +16,7 @@ const album = (image: SchemaContext['image']) =>
     year: z.number(),
     /** Square. Without it the sleeve shows the title. */
     cover: image().optional(),
-    /** Folder of the tracks in public/music. They are named by their number: 01.webm, 01.mp3 and 01.vu. */
+    /** Folder of the tracks in public/music. They are named by their number: 01.webm, 01.mp3, 01.vu and 01.wave. */
     folder: z.string().regex(/^[a-z0-9-]+$/, 'Use only small letters, numbers and hyphens'),
     tracks: z
       .array(
