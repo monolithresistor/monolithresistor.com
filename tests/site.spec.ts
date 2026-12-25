@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { parse } from 'yaml';
 
 // Expectations come from the Markdown files, so editing content does not break the tests.
@@ -382,6 +382,11 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
     const tracks = (page: Page) => page.locator('.jukebox ol button:visible');
     const current = (page: Page) => page.locator('.jukebox [aria-current]');
     const deck = (page: Page, side = 'A') => page.locator(`.jukebox .deck[data-side="${side}"]`);
+    /** Where to use the mouse. In the middle, as Netlify has a toolbar at the bottom of its previews. */
+    const boxInView = async (locator: Locator) => {
+      await locator.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      return (await locator.boundingBox())!;
+    };
     const screen = (page: Page, side = 'A') => deck(page, side).locator('.screen');
     const sound = (page: Page, side = 'A') => deck(page, side).locator('audio');
     const position = (page: Page, side = 'A') =>
@@ -419,7 +424,7 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
         .evaluateAll((els) => els.map((el) => el.dataset.file!));
       const lengths = albums.flatMap((album) => album.tracks).map(({ length }) => length);
       expect(files).toHaveLength(lengths.length);
-      for (const file of files) {
+      const check = async (file: string, index: number) => {
         for (const format of ['webm', 'mp3']) {
           const response = await request.head(`${file}.${format}`);
           expect(response.ok(), `${file}.${format}`).toBe(true);
@@ -427,11 +432,15 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
         }
         // Two channels 20 times a second
         const levels = await (await request.get(`${file}.vu`)).body();
-        const [minutes, seconds] = lengths[files.indexOf(file)].split(':').map(Number);
+        const [minutes, seconds] = lengths[index].split(':').map(Number);
         expect(Math.abs(levels.length / 40 - minutes * 60 - seconds), `${file}.vu`).toBeLessThan(1);
         // Two bands 100 times a second
         const wave = await (await request.get(`${file}.wave`)).body();
         expect(Math.abs(wave.length / 200 - levels.length / 40), `${file}.wave`).toBeLessThan(0.1);
+      };
+      // Eight at a time, as one by one takes half a minute over the network
+      for (let from = 0; from < files.length; from += 8) {
+        await Promise.all(files.slice(from, from + 8).map((file, n) => check(file, from + n)));
       }
     });
 
@@ -593,8 +602,7 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
       expect(before).toBeGreaterThan(0.01);
 
       const dial = page.locator('.jukebox .dial');
-      await dial.scrollIntoViewIfNeeded();
-      const box = (await dial.boundingBox())!;
+      const box = await boxInView(dial);
       await page.mouse.move(box.x + 20, box.y + 20);
       await page.mouse.down();
       await page.mouse.move(box.x + 20, box.y - 100);
@@ -648,8 +656,7 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
 
       // An eighth of the width is one second
       await seekbar(page).fill('60');
-      await zoom.scrollIntoViewIfNeeded();
-      const box = (await zoom.boundingBox())!;
+      const box = await boxInView(zoom);
       await page.mouse.move(box.x + box.width / 2, box.y + 20);
       await page.mouse.down();
       await page.mouse.move(box.x + box.width * 0.4, box.y + 20);
@@ -675,7 +682,7 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
           })
         )
         .toBeGreaterThan(5);
-      const box = (await canvas.boundingBox())!;
+      const box = await boxInView(canvas);
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       const [minutes, seconds] = first.tracks[0].length.split(':').map(Number);
       const half = (minutes * 60 + seconds) / 2;
