@@ -14,7 +14,7 @@ interface Frontmatter {
   albums?: {
     title: string;
     type: string;
-    year: number;
+    year: number | string;
     folder: string;
     tracks: { title: string; length: string; bpm?: number; beat?: number }[];
   }[];
@@ -412,7 +412,7 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
       }
     });
 
-    test('has every track in both formats, and its levels', async ({ page, request }) => {
+    test('has every track and its levels', async ({ page, request }) => {
       await page.goto(path);
       const files = await page
         .locator('.jukebox ol button')
@@ -420,11 +420,9 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
       const lengths = albums.flatMap((album) => album.tracks).map(({ length }) => length);
       expect(files).toHaveLength(lengths.length);
       const check = async (file: string, index: number) => {
-        for (const format of ['webm', 'mp3']) {
-          const response = await request.head(`${file}.${format}`);
-          expect(response.ok(), `${file}.${format}`).toBe(true);
-          expect(Number(response.headers()['content-length'])).toBeGreaterThan(100_000);
-        }
+        const response = await request.head(`${file}.mp3`);
+        expect(response.ok(), `${file}.mp3`).toBe(true);
+        expect(Number(response.headers()['content-length'])).toBeGreaterThan(100_000);
         // Two channels 20 times a second
         const levels = await (await request.get(`${file}.vu`)).body();
         const [minutes, seconds] = lengths[index].split(':').map(Number);
@@ -440,7 +438,7 @@ for (const { path, data } of pages.filter(({ data }) => data.albums?.length)) {
     });
 
     test('loads no music before it is played', async ({ page }) => {
-      const requests = collectRequests(page, /\.(webm|mp3)$/);
+      const requests = collectRequests(page, /\.mp3$/);
       await page.goto(path, { waitUntil: 'networkidle' });
       expect(requests).toEqual([]);
     });

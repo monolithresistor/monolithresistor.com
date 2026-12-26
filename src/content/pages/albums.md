@@ -202,6 +202,108 @@ albums:
         length: '5:42'
         bpm: 121.04
         beat: 0.494
+  - title: Unreleased
+    type: Album
+    year: 2011–2013
+    cover: ./albums/unreleased.jpg
+    folder: unreleased
+    tracks:
+      - title: Analog Sunrise In January
+        length: '9:29'
+        bpm: 145.04
+        beat: 0.028
+      - title: Black Liquid
+        length: '8:30'
+        bpm: 116.03
+        beat: 0.43
+      - title: Celsius Degree
+        length: '6:27'
+        bpm: 133.68
+        beat: 0.195
+      - title: Light Bulb
+        length: '5:26'
+        bpm: 121.04
+        beat: 0.322
+      - title: Nokya Plan
+        length: '6:09'
+        bpm: 112.04
+        beat: 0.188
+      - title: Techno 9 From Outer Space
+        length: '5:27'
+        bpm: 132.01
+        beat: 0.273
+      - title: Trusted (Distorted Version)
+        length: '7:47'
+        bpm: 127.04
+        beat: 0.051
+      - title: Trusted (Supernormal Version)
+        length: '9:09'
+        bpm: 134.05
+        beat: 0.002
+      - title: Z-0303
+        length: '6:13'
+        bpm: 120.06
+        beat: 0.678
+      - title: Clone
+        length: '4:50'
+        bpm: 120
+        beat: 0.371
+      - title: Comalec V8
+        length: '8:16'
+        bpm: 120.05
+        beat: 0.144
+      - title: Creamlight
+        length: '8:30'
+        bpm: 132.04
+        beat: 0.022
+      - title: Deep Emotions
+        length: '9:04'
+        bpm: 120
+        beat: 0.213
+      - title: Excessive Amount
+        length: '8:52'
+        bpm: 119.64
+        beat: 0.318
+      - title: Hello World (Short Edit)
+        length: '2:22'
+        bpm: 122.04
+        beat: 0.02
+      - title: Hijacked
+        length: '7:51'
+        bpm: 128.04
+        beat: 0.01
+      - title: Human Controlled Rhythm
+        length: '10:07'
+        bpm: 126.81
+        beat: 0.321
+      - title: One To Many
+        length: '4:38'
+        bpm: 118.05
+        beat: 0.335
+      - title: Pump My Volume
+        length: '6:56'
+        bpm: 120.04
+        beat: 0.169
+      - title: Sambacid
+        length: '6:34'
+        bpm: 119.3
+        beat: 0.009
+      - title: The Corporate Brainwash D-day
+        length: '9:01'
+        bpm: 120.05
+        beat: 0.113
+      - title: Two Stars
+        length: '7:36'
+        bpm: 124.05
+        beat: 0.479
+      - title: Warm Generation (Hangover Remix)
+        length: '7:32'
+        bpm: 120.62
+        beat: 0.418
+      - title: Outlands
+        length: '6:09'
+        bpm: 120.05
+        beat: 0.056
 ---
 
 Listen to our music here, or on [SoundCloud](https://soundcloud.com/monolithresistor), [iTunes](https://itunes.apple.com/fi/artist/monolith-resistor/id677928315) and [Spotify](https://open.spotify.com/artist/3xLA7tNjWGnR5AkgkAVbQN).

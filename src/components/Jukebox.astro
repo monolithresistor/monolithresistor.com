@@ -8,7 +8,7 @@ interface Props {
   albums: CollectionEntry<'pages'>['data']['albums'];
 }
 
-const FORMATS = ['webm', 'mp3', 'vu', 'wave'];
+const FORMATS = ['mp3', 'vu', 'wave'];
 
 const albums = Astro.props.albums.map((album) => ({
   ...album,
@@ -159,7 +159,7 @@ const SCALE = [-20, -15, -10, -5, 0, 5];
         <button type="button" aria-pressed={index === 0 ? 'true' : 'false'}>
           <span class="cover">
             {cover ? (
-              <Image src={cover} alt="" widths={[160, 320]} sizes="(min-width: 62em) 160px, 25vw" />
+              <Image src={cover} alt="" widths={[160, 320]} sizes="(min-width: 40em) 160px, 33vw" />
             ) : (
               <span class="blank" aria-hidden="true">
                 {title}
@@ -690,10 +690,16 @@ const SCALE = [-20, -15, -10, -5, 0, 5];
 
   .shelf {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.6rem;
-    max-width: 34rem;
+    max-width: 42.5rem;
     margin: 1rem 0 1.5rem;
+  }
+
+  @media (min-width: 40em) {
+    .shelf {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
   }
 
   .shelf button {
