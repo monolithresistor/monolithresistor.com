@@ -13,10 +13,11 @@ const album = (image: SchemaContext['image']) =>
     title: z.string(),
     /** Such as Album or Live EP */
     type: z.string(),
-    year: z.number(),
+    /** One year, or the first and the last like 2011–2013 */
+    year: z.union([z.number(), z.string().regex(/^\d{4}–\d{4}$/, 'Use years like 2011–2013')]),
     /** Square. Without it the sleeve shows the title. */
     cover: image().optional(),
-    /** Folder of the tracks in public/music. They are named by their number: 01.webm, 01.mp3, 01.vu and 01.wave. */
+    /** Folder of the tracks in public/music. They are named by their number: 01.mp3, 01.vu and 01.wave. */
     folder: z.string().regex(/^[a-z0-9-]+$/, 'Use only small letters, numbers and hyphens'),
     tracks: z
       .array(

@@ -105,8 +105,7 @@ class Deck {
 
   constructor(
     root: HTMLElement,
-    readonly side: Side,
-    private readonly format: string
+    readonly side: Side
   ) {
     this.panel = root.querySelector(`.deck[data-side="${side}"]`)!;
     this.screen = this.panel.querySelector('.screen')!;
@@ -228,7 +227,7 @@ class Deck {
   load(track: Track) {
     this.track = track;
     this.reset();
-    this.audio.src = `${track.file}.${this.format}`;
+    this.audio.src = `${track.file}.mp3`;
     this.seek.max = String(track.seconds);
     this.screen.querySelector('.song')!.textContent = track.title;
     this.screen.querySelector('.from')!.textContent = track.album.title;
@@ -446,13 +445,12 @@ export const jukebox = (root: HTMLElement) => {
   const still = matchMedia('(prefers-reduced-motion: reduce)');
 
   const probe = document.createElement('audio');
-  const format = probe.canPlayType('audio/webm; codecs="opus"') ? 'webm' : 'mp3';
   // Phones of Apple have only their own buttons for the volume
   probe.volume = 0.5;
   const canSetVolume = probe.volume === 0.5;
 
-  const a = new Deck(root, 'A', format);
-  const b = new Deck(root, 'B', format);
+  const a = new Deck(root, 'A');
+  const b = new Deck(root, 'B');
   const decks = [a, b];
   const other = (deck: Deck) => (deck === a ? b : a);
 
