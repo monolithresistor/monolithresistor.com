@@ -65,16 +65,14 @@ const pageUrl = new URL(Astro.url.pathname, Astro.site);
     <link rel="icon" href={`${base}favicon-32x32.png`} type="image/png" />
     <link rel="apple-touch-icon" href={`${base}icons/icon-192x192.png`} />
     <link rel="manifest" href={`${base}manifest.webmanifest`} />
-    {
-      import.meta.env.PROD && umamiWebsiteId && (
-        <script
-          is:inline
-          defer
-          src="https://cloud.umami.is/script.js"
-          data-website-id={umamiWebsiteId}
-        ></script>
-      )
-    }
+    {import.meta.env.PROD && umamiWebsiteId && (
+      <script
+        is:inline
+        defer
+        src="https://cloud.umami.is/script.js"
+        data-website-id={umamiWebsiteId}
+      ></script>
+    )}
     <link rel="preload" href={menuFont} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={headingFont} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={textFont} as="font" type="font/woff2" crossorigin />
