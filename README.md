@@ -98,6 +98,16 @@ The front page has a player that plays our tracks in the browser with drum machi
 - **Mixer:** every machine plays through a channel of its own before the master bus, and has the knobs of the channel in its panel, smaller than those of its sound: volume, a compressor, bass, middle and treble, and a pan. This is the only compressor with a knob: a sampler also presses its loop, as hard as its track file says. Beside them is a level meter of ten lamps. The drum machine has a volume for each of its sounds instead. The mixer is the bottom of the panel, in black on white. The mixers are hidden until the `Mixer` switch beside those of the master bus is pressed, and the browser remembers it. With the knobs where they are at first, a track sounds as it does without the mixer.
 - **Looks:** `src/components/Machine.astro` draws the panels from the track files.
 
+### TB-303
+
+Each `tb303` track has one continuous AudioWorklet voice. Its oscillator, diode ladder, envelopes and amplifier feed the same drive, optional bitcrusher, delay and mixer as before. If the browser cannot load the worklet, the original Web Audio voice plays instead. Decay, Accent and Tuning control the worklet only.
+
+The middle of the cutoff dial follows the recorded sweep. The lowest bass presets start at 440 Hz so the filter can move down as well as up. Sweeps that exceed the model's range are scaled on that side of the dial. A note lasts 55% of a step unless the following step slides into its note, including across a bar line. Tempo changes take effect after the last scheduled step.
+
+The signal model in `src/scripts/tb303.ts`, settings and tests come from [AeonTune 202131b](https://github.com/aeontune/aeontune/tree/202131b6128bda6e1eaf9557f05c1d70a79da787). The worklet and its loader are adapted for this player. See the [upstream licence](https://github.com/aeontune/aeontune/blob/202131b6128bda6e1eaf9557f05c1d70a79da787/LICENSE) and [model notes and estimates](https://github.com/aeontune/aeontune/blob/202131b6128bda6e1eaf9557f05c1d70a79da787/docs/AUDIO_ENGINE.md#tb-303). The Open303 MIT notice at the top of the model must also stay in the built worklet. The browser tests check it.
+
+### Adding a track
+
 To add a track, add its file to `src/data` and its samples to `public`, and list it in `songs` in `src/scripts/player.ts`.
 
 The multitrack recordings themselves are not part of the site. They are kept in the `work` folder, which Git ignores.

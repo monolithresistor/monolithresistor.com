@@ -10,6 +10,13 @@ import insider from '../data/insider.json';
 import lastbarrel from '../data/lastbarrel.json';
 import ocean from '../data/ocean.json';
 import trustmeiamdoctor from '../data/trustmeiamdoctor.json';
+import {
+  DEFAULT_TB303,
+  TB303_MAX_CUTOFF,
+  TB303_MIN_CUTOFF,
+  tb303CutoffPosition,
+} from '../shared/tb303-settings';
+import { createTb303, loadTb303 } from './tb303-node';
 import { randomAcid } from './random-acid';
 
 export const STEPS = 16;
@@ -86,6 +93,8 @@ export const KNOB_NAMES = {
   cutoff: 'Cutoff',
   resonance: 'Reso',
   env: 'Env',
+  accent: 'Accent',
+  tuning: 'Tuning',
   drive: 'Drive',
   delay: 'Delay',
   decay: 'Decay',
@@ -137,6 +146,8 @@ const FIXED: Record<Knob, number> = {
   cutoff: 0.5,
   resonance: 0.15,
   env: 0,
+  accent: DEFAULT_TB303.accent,
+  tuning: 0.5,
   drive: 0.12,
   delay: 0,
   decay: 0.5,
@@ -254,7 +265,10 @@ const loopsOf = (track: PolyTrack) =>
   Array.isArray(track.sample) ? track.sample : track.sample ? [track.sample] : [];
 
 /** The knobs of the panel of an instrument, in their order */
-export const panelOf = (track: MonoTrack | PolyTrack): readonly Knob[] => track.panel ?? VOICES[track.voice];
+export function panelOf(track: MonoTrack | PolyTrack): readonly Knob[] {
+  const panel = track.panel ?? VOICES[track.voice];
+  return track.voice === 'tb303' ? [...panel, 'decay', 'accent', 'tuning'] : panel;
+}
 
 export interface Song {
   id: string;
@@ -334,7 +348,12 @@ export const defaults = (song: Song): Settings =>
         on: true,
         mix: { ...MIX },
         wave: track.kind === 'drums' ? track.kits?.[0] : track.wave,
-        knobs: track.kind === 'drums' ? {} : { ...track.knobs },
+        knobs:
+          track.kind === 'drums'
+            ? {}
+            : track.voice === 'tb303'
+              ? { decay: DEFAULT_TB303.decay, accent: DEFAULT_TB303.accent, tuning: 0.5, ...track.knobs }
+              : { ...track.knobs },
         sounds: track.kind === 'drums' ? Object.fromEntries(track.sounds.map(({ id }) => [id, true])) : {},
         levels:
           track.kind === 'drums' ? Object.fromEntries(track.sounds.map(({ id }) => [id, MIX.level])) : {},
@@ -503,7 +522,10 @@ async function loadCrusher(context: BaseAudioContext) {
 }
 
 export async function loadSamples(context: BaseAudioContext, song: Song): Promise<Samples> {
-  await loadCrusher(context);
+  await Promise.all([
+    loadCrusher(context),
+    song.tracks.some((track) => track.kind === 'mono' && track.voice === 'tb303') && loadTb303(context),
+  ]);
   // The hits of the drum machines, and the loops of the samplers
   const files = song.tracks.flatMap((track) =>
     track.kind === 'drums'
@@ -664,34 +686,24 @@ const PIANOS: Partial<Record<Wave, { body: number[]; strike: number[]; hard: num
   },
 };
 
-/**
- * What every instrument has after its oscillators: a filter, an amplifier, drive, a delay,
- * and the knobs for them. The notes go to `input`.
- */
-function createStrip(
+/** The part of every channel after the instrument's filter and amplifier. */
+function createEffects(
   context: BaseAudioContext,
   output: AudioNode,
   track: MonoTrack | PolyTrack,
   settings: TrackSettings,
   step: number
 ) {
-  // Two filters in a row make the steep filter of the original machines
-  const filters = [0, 1].map(
-    () => new BiquadFilterNode(context, { type: 'lowpass', frequency: track.cutoff, Q: 0 })
-  );
-  const amplifier = new GainNode(context);
   const drive = new GainNode(context);
   const shaper = new WaveShaperNode(context, { curve: softClip, oversample: '2x' });
   const volume = new GainNode(context);
   const fader = new GainNode(context);
   const power = new GainNode(context);
-  const pulse = track.kind === 'mono' && track.voice === 'pulse';
   const send = new GainNode(context);
   const delay = new DelayNode(context, { delayTime: step * 3, maxDelayTime: 1 });
   const feedback = new GainNode(context, { gain: 0.42 });
   const damping = new BiquadFilterNode(context, { type: 'lowpass', frequency: 2600 });
 
-  filters[0].connect(filters[1]).connect(amplifier).connect(drive);
   // A machine that plays one note at a time and has the Bit knob gets the bitcrusher after its drive
   const crusher =
     track.kind === 'mono' && panelOf(track).includes('bit') && crushers.has(context)
@@ -704,6 +716,82 @@ function createStrip(
   volume.connect(fader).connect(power).connect(output);
   power.connect(send).connect(delay).connect(damping).connect(output);
   damping.connect(feedback).connect(delay);
+
+  /** Where the knobs are. The ones that move no part of the strip are read when a note starts. */
+  const values = { ...FIXED, ...settings.knobs };
+
+  /** How much louder a sound is made after the drive, which it enters that much quieter */
+  let makeup = 1;
+
+  function targets(key: Knob | 'on', amount: number): [AudioParam, number][] {
+    if (key === 'on') return [[power.gain, amount]];
+    if (key === 'delay') return [[send.gain, amount * 0.8]];
+    if (key === 'bit') return crush ? [[crush, amount]] : [];
+    if (key === 'drive') {
+      const gain = 0.35 + amount * 5;
+      return [
+        [drive.gain, gain],
+        [volume.gain, (makeup * track.gain * 1.5) / Math.tanh(Math.min(3, gain * 1.2))],
+      ];
+    }
+    return [];
+  }
+
+  function set(key: Knob | 'on', value: number | boolean) {
+    if (key !== 'on') values[key] = Number(value);
+    for (const [parameter, target] of targets(key, Number(value))) {
+      parameter.setTargetAtTime(target, context.currentTime, 0.015);
+    }
+  }
+
+  for (const key of Object.keys(FIXED) as Knob[]) {
+    for (const [parameter, target] of targets(key, values[key])) parameter.value = target;
+  }
+  power.gain.value = Number(settings.on);
+
+  function follow(bar: number, time: number) {
+    if (track.level) fader.gain.setTargetAtTime(track.level[bar], time, 0.08);
+  }
+
+  /** Makes up for a sound that goes into the drive quieter than the others, to stay clean */
+  function boost(times: number) {
+    makeup = times;
+    set('drive', values.drive);
+  }
+
+  /** The delay repeats in time with the song, also when its tempo changes */
+  function retime(to: number) {
+    delay.delayTime.setTargetAtTime(to * 3, context.currentTime, 0.05);
+  }
+
+  const end = (time: number) => endCrusher(crusher, time);
+  function free() {
+    crusher?.disconnect();
+    // The echo goes round in a loop, which Firefox would keep running
+    delay.disconnect();
+    feedback.disconnect();
+  }
+
+  return { input: drive, values, set, follow, boost, retime, end, free };
+}
+
+/** The original Web Audio instruments have their filter and amplifier before the effects. */
+function createStrip(
+  context: BaseAudioContext,
+  output: AudioNode,
+  track: MonoTrack | PolyTrack,
+  settings: TrackSettings,
+  step: number
+) {
+  const effects = createEffects(context, output, track, settings, step);
+  const { values } = effects;
+  const pulse = track.kind === 'mono' && track.voice === 'pulse';
+  // Two filters in a row make the steep filter of the original machines
+  const filters = [0, 1].map(
+    () => new BiquadFilterNode(context, { type: 'lowpass', frequency: track.cutoff, Q: 0 })
+  );
+  const amplifier = new GainNode(context);
+  filters[0].connect(filters[1]).connect(amplifier).connect(effects.input);
 
   // The cutoff is the sum of the knob, the movement in the recording and the envelope of
   // each note. They are in cents, so that they multiply the frequency.
@@ -728,22 +816,14 @@ function createStrip(
   }
   for (const source of sources) source.start();
 
-  /** Where the knobs are. The ones that move no part of the strip are read when a note starts. */
-  const values = { ...FIXED, ...settings.knobs };
-
   /** Cents that a sound adds to the cutoff */
   let bias = 0;
-  /** How much louder a sound is made after the drive, which it enters that much quieter */
-  let makeup = 1;
 
   function targets(key: Knob | 'on', amount: number): [AudioParam, number][] {
-    if (key === 'on') return [[power.gain, amount]];
     if (key === 'cutoff') return [[knob.offset, (amount - 0.5) * (track.sweep ?? 4800) + bias]];
     if (key === 'env') return pulse ? [] : [[depth.gain, amount * 5200]];
     if (key === 'sens') return pulse ? [[depth.gain, (amount - 0.5) * 12000]] : [];
     if (key === 'mod') return pulse ? [[sway.gain, (amount - 0.5) * 4800]] : [];
-    if (key === 'delay') return [[send.gain, amount * 0.8]];
-    if (key === 'bit') return crush ? [[crush, amount]] : [];
     // The Q of these filters is the height of the peak in decibels
     if (key === 'resonance') {
       return [
@@ -751,18 +831,11 @@ function createStrip(
         [filters[1].Q, amount * 24],
       ];
     }
-    if (key === 'drive') {
-      const gain = 0.35 + amount * 5;
-      return [
-        [drive.gain, gain],
-        [volume.gain, (makeup * track.gain * 1.5) / Math.tanh(Math.min(3, gain * 1.2))],
-      ];
-    }
     return [];
   }
 
   function set(key: Knob | 'on', value: number | boolean) {
-    if (key !== 'on') values[key] = Number(value);
+    effects.set(key, value);
     for (const [parameter, target] of targets(key, Number(value))) {
       parameter.setTargetAtTime(target, context.currentTime, 0.015);
     }
@@ -771,12 +844,11 @@ function createStrip(
   for (const key of Object.keys(FIXED) as Knob[]) {
     for (const [parameter, target] of targets(key, values[key])) parameter.value = target;
   }
-  power.gain.value = Number(settings.on);
 
   /** Follows the filter and the loudness of the recording from the start of a bar on */
   function follow(bar: number, time: number) {
     automation.offset.setTargetAtTime(track.cut[bar], time, 0.12);
-    if (track.level) fader.gain.setTargetAtTime(track.level[bar], time, 0.08);
+    effects.follow(bar, time);
   }
 
   /** Moves the filter of a sound that is brighter or darker than the others */
@@ -785,38 +857,133 @@ function createStrip(
     set('cutoff', values.cutoff);
   }
 
-  /** Makes up for a sound that goes into the drive quieter than the others, to stay clean */
-  function boost(times: number) {
-    makeup = times;
-    set('drive', values.drive);
-  }
+  return { ...effects, input: filters[0], amplifier, envelope, sources, set, follow, tilt };
+}
 
-  /** The delay repeats in time with the song, also when its tempo changes */
-  function retime(to: number) {
-    delay.delayTime.setTargetAtTime(to * 3, context.currentTime, 0.05);
-  }
+/** Slide belongs to the destination step. Hold its predecessor across a bar line too. */
+function monoNote(song: Song, track: MonoTrack, at: number) {
+  const patternAt = (step: number) => track.patterns[track.order[Math.floor(step / STEPS)]];
+  const index = at % STEPS;
+  const pattern = patternAt(at);
+  const note = pattern.n[index];
+  if (!note) return;
 
-  const end = (time: number) => endCrusher(crusher, time);
-  function free() {
-    crusher?.disconnect();
-    // The echo goes round in a loop, which Firefox would keep running
-    delay.disconnect();
-    feedback.disconnect();
+  const accent = pattern.a[index] === '1';
+  const slide = pattern.s[index] === '1';
+  const next = at + 1 < song.bars * STEPS ? patternAt(at + 1) : undefined;
+  const held = next?.n[(index + 1) % STEPS] && next.s[(index + 1) % STEPS] === '1';
+
+  return { pitch: note, accent, slide, held };
+}
+
+/** Fold the sub oscillator down by octaves, as on the original bass machine. */
+const below = (frequency: number) => {
+  let low = frequency;
+  while (low > 62) low /= 2;
+  return low;
+};
+
+/** The original automation can span six octaves. Preserve cents where they fit and
+ * compress only the side of a sweep that would otherwise stick at the limit. */
+function acidCutoffs(track: MonoTrack) {
+  // The old bass filters start at 190 or 260 Hz, below the model's minimum.
+  // Leave room on both sides without adding the old envelope to the model's sweep.
+  const base = Math.max(440, track.cutoff);
+  const down = Math.min(1, (1200 * Math.log2(base / TB303_MIN_CUTOFF)) / -Math.min(-1, ...track.cut));
+  const up = Math.min(1, (1200 * Math.log2(TB303_MAX_CUTOFF / base)) / Math.max(1, ...track.cut));
+  return track.cut.map((cents) =>
+    tb303CutoffPosition(base * 2 ** ((cents * (cents < 0 ? down : up)) / 1200))
+  );
+}
+
+/** A single voice per track, including the oscillator, diode ladder and both envelopes. */
+function createAcid(
+  context: BaseAudioContext,
+  output: AudioNode,
+  song: Song,
+  track: MonoTrack,
+  settings: TrackSettings
+): Machine | undefined {
+  const knobs = { ...FIXED, ...settings.knobs };
+  const positions = acidCutoffs(track);
+  const voice = createTb303(context, {
+    wave: settings.wave === 'square' ? 'square' : 'saw',
+    cutoff: knobs.cutoff,
+    barCutoff: positions[0],
+    resonance: knobs.resonance,
+    envMod: knobs.env,
+    decay: knobs.decay,
+    accent: knobs.accent,
+    tuning: knobs.tuning * 2 - 1,
+  });
+  if (!voice) return;
+  const effects = createEffects(context, output, track, settings, stepLength(song));
+  voice.node.connect(effects.input);
+
+  // Match the old channel levels before the drive. The square has a stronger fundamental.
+  const level = track.wave === 'square' ? 3 : 4;
+
+  // Random Acid has an optional sine sub. Only that extra signal needs an external gate.
+  const sub = panelOf(track).includes('sub') ? new OscillatorNode(context) : undefined;
+  const gate = sub && new GainNode(context, { gain: 0 });
+  const under = sub && new GainNode(context, { gain: knobs.sub * SUB });
+  if (sub && gate && under) {
+    sub.connect(gate).connect(under).connect(effects.input);
+    sub.detune.value = (knobs.tuning - 0.5) * 1000;
+    sub.start();
   }
 
   return {
-    input: filters[0],
-    amplifier,
-    envelope,
-    values,
-    sources,
-    set,
-    follow,
-    tilt,
-    boost,
-    retime,
-    end,
-    free,
+    set(key, value) {
+      const amount = Number(value);
+      const now = context.currentTime;
+      if (key === 'tuning') {
+        voice.param(key).setValueAtTime(amount * 2 - 1, now);
+        sub?.detune.setValueAtTime((amount - 0.5) * 1000, now);
+      } else if (
+        key === 'cutoff' ||
+        key === 'resonance' ||
+        key === 'env' ||
+        key === 'decay' ||
+        key === 'accent'
+      ) {
+        voice.param(key === 'env' ? 'envMod' : key).setValueAtTime(amount, now);
+      } else if (key === 'sub') under?.gain.setTargetAtTime(amount * SUB, now, 0.015);
+      else effects.set(key, value);
+    },
+    setWave(wave) {
+      voice.param('wave').setValueAtTime(Number(wave === 'square'), context.currentTime);
+    },
+    schedule(at, time) {
+      if (at % STEPS === 0) {
+        const bar = at / STEPS;
+        voice.param('barCutoff').setTargetAtTime(positions[bar], time, 0.12);
+        effects.follow(bar, time);
+      }
+      const note = monoNote(song, track, at);
+      if (!note) return;
+      const { pitch, accent, slide, held } = note;
+      const end = time + stepLength(song) * (held ? 1 : 0.55);
+      voice.add({ start: time, end, pitch, accent, slide, level });
+      if (sub && gate) {
+        const hz = below(frequencyOf(pitch));
+        sub.frequency.setTargetAtTime(hz, time, slide ? 0.022 : 0.001);
+        gate.gain.setTargetAtTime(accent ? 1 : 0.6, time, 0.002);
+        if (!held) gate.gain.setTargetAtTime(0, end, 0.012);
+      }
+    },
+    retime() {
+      effects.retime(stepLength(song));
+    },
+    stop(time) {
+      voice.stop();
+      sub?.stop(time);
+      effects.end(time);
+    },
+    free() {
+      voice.free();
+      effects.free();
+    },
   };
 }
 
@@ -828,6 +995,10 @@ function createMono(
   track: MonoTrack,
   settings: TrackSettings
 ): Machine {
+  if (track.voice === 'tb303') {
+    const acid = createAcid(context, output, song, track, settings);
+    if (acid) return acid;
+  }
   const step = stepLength(song);
   const strip = createStrip(context, output, track, settings, step);
   const { amplifier, envelope, values } = strip;
@@ -858,11 +1029,6 @@ function createMono(
     track.voice === 'bass' || panelOf(track).includes('sub')
       ? [new OscillatorNode(context, { frequency: 41 })]
       : [];
-  const below = (frequency: number) => {
-    let low = frequency;
-    while (low > 62) low /= 2;
-    return low;
-  };
   for (const oscillator of subs) oscillator.connect(under).connect(strip.input);
 
   // The noise of the Pulse, which its mixer adds to the oscillators before the filter
@@ -959,8 +1125,6 @@ function createMono(
   shape.connect(track.voice === 'lead' ? thin : strip.input);
   for (const oscillator of [...pitched(), ...subs, ...noises]) oscillator.start();
 
-  const patternAt = (at: number) => track.patterns[track.order[Math.floor(at / STEPS)]];
-
   return {
     set(key, value) {
       strip.set(key, value);
@@ -982,15 +1146,10 @@ function createMono(
       const index = at % STEPS;
       if (index === 0) strip.follow(Math.floor(at / STEPS), time);
 
-      const pattern = patternAt(at);
-      const note = pattern.n[index];
+      const note = monoNote(song, track, at);
       if (!note) return;
-
-      const frequency = frequencyOf(note);
-      const accent = pattern.a[index] === '1';
-      const slide = pattern.s[index] === '1';
-      const next = at + 1 < song.bars * STEPS ? patternAt(at + 1) : undefined;
-      const held = next?.n[(index + 1) % STEPS] && next.s[(index + 1) % STEPS] === '1';
+      const { accent, slide, held } = note;
+      const frequency = frequencyOf(note.pitch);
 
       if (slide) {
         // The pitch glides and the note is not struck again

@@ -4,5 +4,8 @@
   "trailingComma": "es5",
   "endOfLine": "auto",
   "plugins": ["prettier-plugin-astro"],
-  "overrides": [{ "files": "*.astro", "options": { "parser": "astro" } }]
+  "overrides": [
+    { "files": "*.astro", "options": { "parser": "astro" } },
+    { "files": "src/scripts/tb303.ts", "options": { "printWidth": 100, "trailingComma": "all" } }
+  ]
 }
