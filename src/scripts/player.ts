@@ -16,6 +16,7 @@ import {
   TB303_MIN_CUTOFF,
   tb303CutoffPosition,
 } from '../shared/tb303-settings';
+import { createRat } from './rat';
 import { createTb303, loadTb303 } from './tb303-node';
 import { randomAcid } from './random-acid';
 
@@ -694,8 +695,11 @@ function createEffects(
   settings: TrackSettings,
   step: number
 ) {
-  const drive = new GainNode(context);
-  const shaper = new WaveShaperNode(context, { curve: softClip, oversample: '2x' });
+  // The TB-303s have a distortion pedal of their own, and the others a soft drive
+  const rat =
+    track.kind === 'mono' && track.voice === 'tb303' ? createRat(context, track.id === 'bass') : undefined;
+  const drive = rat?.input ?? new GainNode(context);
+  const shaper = rat?.output ?? new WaveShaperNode(context, { curve: softClip, oversample: '2x' });
   const volume = new GainNode(context);
   const fader = new GainNode(context);
   const power = new GainNode(context);
@@ -710,7 +714,7 @@ function createEffects(
       ? new AudioWorkletNode(context, 'crusher')
       : undefined;
   const crush = crusher?.parameters.get('amount');
-  drive.connect(shaper);
+  if (!rat) drive.connect(shaper);
   if (crusher) shaper.connect(crusher).connect(volume);
   else shaper.connect(volume);
   volume.connect(fader).connect(power).connect(output);
@@ -729,9 +733,11 @@ function createEffects(
     if (key === 'bit') return crush ? [[crush, amount]] : [];
     if (key === 'drive') {
       const gain = 0.35 + amount * 5;
+      const after = 1.5 / Math.tanh(Math.min(3, gain * 1.2));
       return [
-        [drive.gain, gain],
-        [volume.gain, (makeup * track.gain * 1.5) / Math.tanh(Math.min(3, gain * 1.2))],
+        // Both kinds are as loud here, as the bitcrusher is rougher on a quiet sound
+        ...(rat ? rat.targets(amount, after) : [[drive.gain, gain] as [AudioParam, number]]),
+        [volume.gain, makeup * track.gain * after],
       ];
     }
     return [];

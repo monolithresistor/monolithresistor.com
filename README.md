@@ -102,9 +102,11 @@ The front page has a player that plays our tracks in the browser with drum machi
 
 ### TB-303
 
-Each `tb303` track has one continuous AudioWorklet voice. Its oscillator, diode ladder, envelopes and amplifier feed the same drive, optional bitcrusher, delay and mixer as before. If the browser cannot load the worklet, the original Web Audio voice plays instead. Decay, Accent and Tuning control the worklet only.
+Each `tb303` track has one continuous AudioWorklet voice. Its oscillator, diode ladder, envelopes and amplifier feed the distortion, optional bitcrusher, delay and mixer. If the browser cannot load the worklet, the original Web Audio voice plays instead. Decay, Accent and Tuning control the worklet only.
 
 The middle of the cutoff dial follows the recorded sweep. The lowest bass presets start at 440 Hz so the filter can move down as well as up. Sweeps that exceed the model's range are scaled on that side of the dial. A note lasts 55% of a step unless the following step slides into its note, including across a bar line. Tempo changes take effect after the last scheduled step.
+
+The Drive knob of a `tb303` is a distortion after the ProCo RAT (`src/scripts/rat.ts`), also when the original voice plays. It lifts the high notes before two diodes cut the peaks off, and a filter closes as the knob is turned up. At zero the sound is clean. The loudness stays about the same along the whole knob, with a curve of its own for the track whose `id` is `bass`. The other instruments have the soft drive.
 
 The signal model in `src/scripts/tb303.ts`, settings and tests come from [AeonTune 202131b](https://github.com/aeontune/aeontune/tree/202131b6128bda6e1eaf9557f05c1d70a79da787). The worklet and its loader are adapted for this player. See the [upstream licence](https://github.com/aeontune/aeontune/blob/202131b6128bda6e1eaf9557f05c1d70a79da787/LICENSE) and [model notes and estimates](https://github.com/aeontune/aeontune/blob/202131b6128bda6e1eaf9557f05c1d70a79da787/docs/AUDIO_ENGINE.md#tb-303). The Open303 MIT notice at the top of the model must also stay in the built worklet. The browser tests check it.
 
