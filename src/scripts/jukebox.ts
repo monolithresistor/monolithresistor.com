@@ -8,6 +8,9 @@ type Side = 'A' | 'B';
 /** How much the tempo can be changed, in percent */
 const RANGE = 16;
 const MIX_SECONDS = 8;
+// Changing the speed of a media element can restart its audio processing in WebKit.
+const PHONE_SYNC_INTERVAL = 500;
+const PHONE_GLIDE_INTERVAL = 250;
 const LEVELS_PER_SECOND = 20;
 const PEAKS_PER_SECOND = 100;
 /** How much of the track the moving waveform shows */
@@ -18,7 +21,10 @@ const METER_TOP = 6;
 /** The waveform is drawn with large pixels, two for a column and one between them */
 const PIXEL = 2;
 
-const voltage = (level: number) => (level ? 10 ** (((level / 255 - 1) * 60) / 20) : 0);
+const voltages = Array.from({ length: 256 }, (_, level) =>
+  level ? 10 ** (((level / 255 - 1) * 60) / 20) : 0
+);
+const voltage = (level: number) => voltages[level];
 const clock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value));
@@ -85,6 +91,7 @@ class Deck {
   reference = 1;
   /** When the track was last moved to the beat of the other side */
   aligned = 0;
+  rateChanged = 0;
   output: GainNode | undefined;
 
   readonly seek: HTMLInputElement;
@@ -102,6 +109,9 @@ class Deck {
   private columns: number[] = [];
   /** What the canvas shows now, so that it is drawn only when that changes */
   private drawn = '';
+  private zoomDrawn = '';
+  private waveColors!: { color: string; borderTopColor: string; outlineColor: string };
+  private zoomColors!: typeof this.waveColors;
 
   constructor(
     root: HTMLElement,
@@ -219,6 +229,8 @@ class Deck {
     this.chosen = false;
     this.synced = false;
     this.gliding = false;
+    this.aligned = 0;
+    this.rateChanged = 0;
     this.levels = new Uint8Array();
     this.peaks = new Uint8Array();
   }
@@ -227,6 +239,8 @@ class Deck {
   load(track: Track) {
     this.track = track;
     this.reset();
+    // Loading the page itself must not fetch music; a chosen standby deck can prebuffer.
+    this.audio.preload = 'none';
     this.audio.src = `${track.file}.mp3`;
     this.seek.max = String(track.seconds);
     this.screen.querySelector('.song')!.textContent = track.title;
@@ -260,7 +274,10 @@ class Deck {
     this.panel.querySelector('.percent')!.textContent = text;
     this.tempo.setAttribute('aria-valuetext', text);
     const bpm = this.track?.bpm;
-    this.audio.defaultPlaybackRate = this.audio.playbackRate = 1 + percent / 100;
+    const rate = 1 + percent / 100;
+    if (this.audio.defaultPlaybackRate !== rate) this.audio.defaultPlaybackRate = rate;
+    if (this.audio.playbackRate !== rate) this.audio.playbackRate = rate;
+    this.rateChanged = performance.now();
     const now = bpm && bpm * (1 + percent / 100);
     this.screen.querySelector('.bpm')!.textContent =
       `${now ? now.toFixed(Math.abs(percent) < 0.05 ? 0 : 1) : '---'} BPM`;
@@ -329,6 +346,12 @@ class Deck {
 
   private measureWave() {
     const { canvas, levels } = this;
+    const colors = (element: HTMLCanvasElement) => {
+      const { color, borderTopColor, outlineColor } = getComputedStyle(element);
+      return { color, borderTopColor, outlineColor };
+    };
+    this.waveColors = colors(canvas);
+    this.zoomColors = colors(this.zoom);
     for (const each of [canvas, this.zoom]) {
       each.width = Math.max(1, Math.round(each.clientWidth / PIXEL));
       each.height = Math.max(1, Math.round(each.clientHeight / PIXEL));
@@ -344,6 +367,7 @@ class Deck {
     const loudest = Math.max(...columns, 1e-6);
     this.columns = columns.map((height) => height / loudest);
     this.drawn = '';
+    this.zoomDrawn = '';
   }
 
   private drawWave(part: number) {
@@ -357,7 +381,7 @@ class Deck {
     }
     this.drawn = state;
     const context = canvas.getContext('2d')!;
-    const { color, borderTopColor, outlineColor } = getComputedStyle(canvas);
+    const { color, borderTopColor, outlineColor } = this.waveColors;
     context.clearRect(0, 0, width, height);
     this.columns.forEach((column, index) => {
       const tall = Math.max(1, Math.round((column * height) / 2)) * 2;
@@ -381,12 +405,15 @@ class Deck {
       context.clearRect(0, 0, width, height);
       return;
     }
-    const { color, borderTopColor, outlineColor } = getComputedStyle(zoom);
+    const { color, borderTopColor, outlineColor } = this.zoomColors;
     // Seconds of the listener and not of the track, so that the beats of two synced tracks are as far apart
     const step = (ZOOM_SECONDS * this.rate) / width;
     const middle = Math.floor(width / 2);
     // The columns stay on the same places of the track, or their heights would flicker
     const first = Math.round(seconds / step) - middle;
+    const state = `${first} ${step} ${cue}`;
+    if (state === this.zoomDrawn) return;
+    this.zoomDrawn = state;
     context.clearRect(0, 0, width, height);
 
     const bars = (band: number, colour: string) => {
@@ -469,11 +496,21 @@ export const jukebox = (root: HTMLElement) => {
   let master: { compressor: DynamicsCompressorNode; makeup: GainNode; volume: GainNode } | undefined;
   let context: AudioContext | undefined;
   /** A mix that the MIX button started: the crossfader moves by itself */
-  let mixing: { to: Deck; from: number; began: number | undefined } | undefined;
+  let mixing:
+    | {
+        to: Deck;
+        from: number;
+        began: number | undefined;
+        /** Time on the audio clock when the automatic fader starts */
+        audioStart?: number;
+        /** The standby deck has been positioned on the beat while muted */
+        aligned: boolean;
+      }
+    | undefined;
 
   /** The two sides are together as loud all the way */
-  const gainOf = (deck: Deck) => {
-    const place = (Number(crossfader.value) / 100) * (Math.PI / 2);
+  const gainOf = (deck: Deck, value = Number(crossfader.value)) => {
+    const place = (value / 100) * (Math.PI / 2);
     return deck === a ? Math.cos(place) : Math.sin(place);
   };
 
@@ -483,7 +520,9 @@ export const jukebox = (root: HTMLElement) => {
     for (const deck of decks) {
       const gain = Math.max(0, Math.min(1, gainOf(deck)));
       if (deck.output) {
-        deck.output.gain.setTargetAtTime(gain, context!.currentTime, 0.01);
+        // The audio thread owns an automatic fade. The volume knob still works during it.
+        if (mixing?.audioStart === undefined)
+          deck.output.gain.setTargetAtTime(gain, context!.currentTime, 0.01);
       } else {
         deck.audio.volume = gain * loudness;
       }
@@ -514,7 +553,7 @@ export const jukebox = (root: HTMLElement) => {
       // Otherwise the switch on the side of an iPhone would mute the music
       session.type = 'playback';
     }
-    context = new AudioContext();
+    context = new AudioContext({ latencyHint: 'playback' });
     const compressor = context.createDynamicsCompressor();
     compressor.threshold.value = 0;
     compressor.ratio.value = 1;
@@ -531,7 +570,7 @@ export const jukebox = (root: HTMLElement) => {
     }
     applyVolume();
     applyCompressor();
-    context.resume();
+    void context.resume().catch(() => {});
   };
 
   const setCrossfader = (place: number) => {
@@ -539,6 +578,57 @@ export const jukebox = (root: HTMLElement) => {
     applyVolume();
   };
   const placeOf = (deck: Deck) => (deck === a ? 0 : 100);
+
+  /** The automatic fader follows the audio clock, independent of layout and animation. */
+  const beginFade = (now: number) => {
+    const fade = mixing!;
+    fade.began = now;
+    if (!context || !master) return;
+    const start = context.currentTime;
+    fade.audioStart = start;
+    for (const deck of decks) {
+      const gain = deck.output!.gain;
+      gain.cancelScheduledValues(start);
+      const curve = Float32Array.from({ length: 129 }, (_, index) =>
+        gainOf(deck, fade.from + ((placeOf(fade.to) - fade.from) * index) / 128)
+      );
+      gain.setValueCurveAtTime(curve, start, MIX_SECONDS);
+    }
+  };
+
+  const fadePart = (now: number) => {
+    if (!mixing || mixing.began === undefined) return 0;
+    const elapsed =
+      mixing.audioStart === undefined
+        ? (now - mixing.began) / 1000
+        : context!.currentTime - mixing.audioStart;
+    return Math.max(0, Math.min(1, elapsed / MIX_SECONDS));
+  };
+
+  /** Move only the display when the gains are scheduled on the audio thread. */
+  const showFade = (now: number) => {
+    if (!mixing || mixing.began === undefined) return;
+    const value = mixing.from + (placeOf(mixing.to) - mixing.from) * fadePart(now);
+    const shown = String(Math.round(value));
+    if (crossfader.value !== shown) crossfader.value = shown;
+    if (mixing.audioStart === undefined) applyVolume();
+  };
+
+  /** Remove a scheduled curve before a manual change, stop or track replacement. */
+  const cancelFade = () => {
+    if (mixing?.audioStart !== undefined && context) {
+      const now = context.currentTime;
+      for (const deck of decks) {
+        const gain = deck.output!.gain;
+        // cancelAndHoldAtTime also truncates a curve already in progress.
+        if (typeof gain.cancelAndHoldAtTime === 'function') gain.cancelAndHoldAtTime(now);
+        else {
+          gain.cancelScheduledValues(mixing.audioStart!);
+          gain.setValueAtTime(gainOf(deck), now);
+        }
+      }
+    }
+  };
 
   // --- State ---
 
@@ -602,7 +692,7 @@ export const jukebox = (root: HTMLElement) => {
       // Nobody would hear it
       setCrossfader(placeOf(deck));
     }
-    context?.resume();
+    if (context && context.state !== 'running') void context.resume().catch(() => {});
     // Rejects if another track is chosen before this one has loaded. A file that fails gives an error event.
     return deck.audio.play().catch((reason: unknown) => reason);
   };
@@ -648,16 +738,21 @@ export const jukebox = (root: HTMLElement) => {
       ((audio.currentTime - (track?.beat ?? 0)) * (track?.bpm ?? 0)) / 60;
     const beats = phase(lead) - phase(deck);
     const late = (beats - Math.round(beats)) * length;
-    if (Math.abs(late) > 0.06 && now - deck.aligned > 1000) {
+    // A hard seek during an audible mix flushes the decoder. On phones, align once
+    // while the standby deck is muted and correct larger drift only with small rate changes.
+    if (!canSetVolume && now - deck.rateChanged < PHONE_SYNC_INTERVAL) return;
+    if (Math.abs(late) > 0.06 && now - deck.aligned > 1000 && (canSetVolume || !mixing)) {
       deck.aligned = now;
       const time = audio.currentTime + late;
       audio.currentTime = time < 0 ? time + length : time;
       return;
     }
     // A little faster or slower than the other side until the beats meet
-    const rate = (1 + percent / 100) * (1 + clamp(late, 0.03));
-    if (Math.abs(rate - audio.playbackRate) > 0.0002) {
+    const correction = !canSetVolume && Math.abs(late) < 0.025 ? 0 : clamp(late, 0.03);
+    const rate = (1 + percent / 100) * (1 + correction);
+    if (Math.abs(rate - audio.playbackRate) > (canSetVolume ? 0.0002 : 0.004)) {
       audio.playbackRate = rate;
+      deck.rateChanged = now;
     }
   };
 
@@ -673,9 +768,12 @@ export const jukebox = (root: HTMLElement) => {
     if (!canSetVolume) {
       route();
     }
-    mixing = { to, from: Number(crossfader.value), began: undefined };
+    const fade = { to, from: Number(crossfader.value), began: undefined, aligned: false };
+    mixing = fade;
     if (!to.playing) {
-      start(to);
+      void start(to).then((reason) => {
+        if (reason && mixing === fade) stopMixing();
+      });
     }
     showState();
   };
@@ -683,8 +781,12 @@ export const jukebox = (root: HTMLElement) => {
   const finishMix = () => {
     const { to } = mixing!;
     const from = other(to);
+    cancelFade();
     mixing = undefined;
+    setCrossfader(placeOf(to));
     to.synced = false;
+    // Return from the actual corrected rate, including the last phase correction.
+    to.showRate((to.audio.playbackRate - 1) * 100);
     to.gliding = to.percent !== 0;
     from.audio.pause();
     from.eject();
@@ -698,22 +800,47 @@ export const jukebox = (root: HTMLElement) => {
     const seconds = Math.min((now - ticked) / 1000, 2);
     ticked = now;
     if (mixing) {
-      const { to, from } = mixing;
-      if (to.playing && to.audio.readyState >= 3 && to.audio.currentTime > 0) {
-        mixing.began ??= now;
-        const part = Math.min(1, (now - mixing.began) / 1000 / MIX_SECONDS);
-        setCrossfader(from + (placeOf(to) - from) * part);
-        if (part === 1) {
-          finishMix();
+      const { to } = mixing;
+      const lead = other(to);
+      const ready =
+        to.playing &&
+        to.audio.readyState >= 3 &&
+        !to.audio.seeking &&
+        !lead.audio.seeking &&
+        to.audio.currentTime > 0 &&
+        (!context || context.state === 'running');
+      if (mixing.began === undefined && ready) {
+        // On a phone make the one initial seek before revealing the new deck.
+        if (!canSetVolume && to.synced && !mixing.aligned && gainOf(to) < 0.02) {
+          mixing.aligned = true;
+          const beat = 60 / to.track!.bpm!;
+          const phase =
+            ((lead.audio.currentTime - (lead.track?.beat ?? 0)) * lead.track!.bpm! -
+              (to.audio.currentTime - (to.track?.beat ?? 0)) * to.track!.bpm!) /
+            60;
+          const late = (phase - Math.round(phase)) * beat;
+          if (Math.abs(late) > 0.025) {
+            const time = to.audio.currentTime + late;
+            to.audio.currentTime = time < 0 ? time + beat : time;
+          }
+        } else {
+          beginFade(now);
         }
+      }
+      if (mixing.began !== undefined) {
+        // The fallback updates gain here too, so background playback can still complete.
+        showFade(now);
+        if (fadePart(now) === 1) finishMix();
       }
     }
     for (const deck of decks) {
       if (deck.synced) {
         followBeat(deck, now);
       } else if (deck.gliding && deck.playing) {
-        // One percent in a second
-        const next = deck.percent - clamp(deck.percent, seconds);
+        if (!canSetVolume && now - deck.rateChanged < PHONE_GLIDE_INTERVAL) continue;
+        // One percent in a second. Avoid tiny rate writes on the phone.
+        const elapsed = canSetVolume ? seconds : Math.min(2, (now - deck.rateChanged) / 1000);
+        const next = deck.percent - clamp(deck.percent, elapsed);
         deck.showRate(next);
         if (next === 0) {
           deck.gliding = false;
@@ -737,6 +864,7 @@ export const jukebox = (root: HTMLElement) => {
   const animate = (now: number) => {
     const seconds = Math.min(now - before, 100) / 1000;
     before = now;
+    if (mixing?.audioStart !== undefined) showFade(now);
     meters.forEach((meter, channel) => {
       const lamp = lamps[channel];
       const loudness = Math.hypot(...decks.map((deck) => deck.levelOf(channel) * gainOf(deck)));
@@ -749,8 +877,11 @@ export const jukebox = (root: HTMLElement) => {
           lamp.since = now;
         }
       }
-      meter.style.setProperty('--level', String(partOf(lamp.level)));
-      meter.style.setProperty('--peak', String(partOf(lamp.peak)));
+      const levelText = String(partOf(lamp.level));
+      const peakText = String(partOf(lamp.peak));
+      if (meter.style.getPropertyValue('--level') !== levelText)
+        meter.style.setProperty('--level', levelText);
+      if (meter.style.getPropertyValue('--peak') !== peakText) meter.style.setProperty('--peak', peakText);
     });
     decks.forEach((deck) => deck.follow());
     const moving = decks.some((deck) => deck.playing) || lamps.some(({ peak }) => peak > METER_FLOOR);
@@ -778,6 +909,7 @@ export const jukebox = (root: HTMLElement) => {
     if (!deck.track) {
       return;
     }
+    stopMixing();
     const wasPlaying = deck.playing;
     // As on a CD player, the first press goes back to the beginning of the track
     const step = by < 0 && deck.audio.currentTime > 3 ? 0 : by;
@@ -791,7 +923,10 @@ export const jukebox = (root: HTMLElement) => {
 
   const stopMixing = () => {
     if (mixing) {
+      cancelFade();
+      mixing.to.synced = false;
       mixing = undefined;
+      applyVolume();
       showState();
     }
   };
@@ -813,6 +948,8 @@ export const jukebox = (root: HTMLElement) => {
       stopMixing();
       load(idle, track);
       idle.chosen = true;
+      // The next deck has been explicitly selected. Let it buffer before MIX.
+      idle.audio.preload = 'auto';
     }
   };
 
@@ -886,6 +1023,22 @@ export const jukebox = (root: HTMLElement) => {
         timer = window.setInterval(tick, 50);
       }
     });
+    audio.addEventListener('waiting', () => {
+      // If the incoming deck stalls during a fade, return to the still-playing deck.
+      if (
+        !canSetVolume &&
+        mixing?.to === deck &&
+        mixing.began !== undefined &&
+        !audio.seeking &&
+        other(deck).playing
+      ) {
+        stopMixing();
+        setCrossfader(placeOf(other(deck)));
+        audio.pause();
+        deck.chosen = true;
+        showState();
+      }
+    });
     audio.addEventListener('pause', () => {
       if (mixing && !audio.ended && audio.readyState > 0) {
         stopMixing();
@@ -902,6 +1055,7 @@ export const jukebox = (root: HTMLElement) => {
       const next = other(deck);
       if (next.playing) {
         // The other side has already taken over
+        cancelFade();
         mixing = undefined;
         next.synced = false;
         next.gliding = next.percent !== 0;
