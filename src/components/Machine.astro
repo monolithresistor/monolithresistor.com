@@ -263,21 +263,21 @@ const decks = songs.map((song) => {
                     </div>
                   </div>
                 )}
-                <div class="knobs">
+                <div class:list={['knobs', { acid: track.voice === 'tb303' }]}>
                   {panelOf(track).map((knob) => (
                     <label class="knob">
                       {/* The cutoff knob of the Waldorf Pulse is red */}
                       <span
                         class:list={['dial', { red: track.voice === 'pulse' && knob === 'cutoff' }]}
-                        style={`--v:${track.knobs[knob] ?? 0}`}
+                        style={`--v:${settings[track.id].knobs[knob] ?? 0}`}
                       >
                         <input
                           type="range"
                           min="0"
                           max="100"
-                          value={(track.knobs[knob] ?? 0) * 100}
+                          value={(settings[track.id].knobs[knob] ?? 0) * 100}
                           data-knob={knob}
-                          data-default={(track.knobs[knob] ?? 0) * 100}
+                          data-default={(settings[track.id].knobs[knob] ?? 0) * 100}
                         />
                       </span>
                       <span>{KNOB_NAMES[knob]}</span>
@@ -1808,6 +1808,11 @@ const decks = songs.map((song) => {
     margin-top: 0.7rem;
     text-align: center;
     text-transform: uppercase;
+  }
+
+  .knobs.acid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    row-gap: 0.65rem;
   }
 
   .knob {

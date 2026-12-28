@@ -79,7 +79,7 @@ test.describe('Player', () => {
     for (const synth of ['bass', 'lead']) {
       const unit = deck.locator(`[data-synth="${synth}"]`);
       await expect(unit.locator('.switch')).toHaveAttribute('aria-pressed', 'true');
-      for (const knob of ['Cutoff', 'Reso', 'Env', 'Drive', 'Delay']) {
+      for (const knob of ['Cutoff', 'Reso', 'Env', 'Drive', 'Delay', 'Decay', 'Accent', 'Tuning']) {
         await expect(unit.getByRole('slider', { name: knob, exact: true })).toHaveCount(1);
       }
     }
@@ -1137,11 +1137,11 @@ test.describe('Player', () => {
     await expect(deck.locator('.pattern')).toHaveText([/^PTN \d\d\/11$/, /^PTN \d\d\/11$/, /^PTN \d\d\/11$/]);
     // The bass has a sub and a bitcrusher in place of the drive and the delay
     for (const [synth, knobs] of [
-      ['bass', ['Cutoff', 'Reso', 'Env', 'Sub', 'Bit']],
-      ['lead', ['Cutoff', 'Reso', 'Env', 'Drive', 'Delay']],
+      ['bass', ['Cutoff', 'Reso', 'Env', 'Sub', 'Bit', 'Decay', 'Accent', 'Tuning']],
+      ['lead', ['Cutoff', 'Reso', 'Env', 'Drive', 'Delay', 'Decay', 'Accent', 'Tuning']],
     ] as const) {
       const sliders = deck.locator(`[data-synth="${synth}"]`).locator('.knobs').getByRole('slider');
-      await expect(sliders).toHaveCount(5);
+      await expect(sliders).toHaveCount(knobs.length);
       for (const [index, knob] of knobs.entries())
         await expect(sliders.nth(index)).toHaveAccessibleName(knob);
     }
