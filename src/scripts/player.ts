@@ -265,10 +265,15 @@ export type Track = DrumTrack | MonoTrack | PolyTrack;
 const loopsOf = (track: PolyTrack) =>
   Array.isArray(track.sample) ? track.sample : track.sample ? [track.sample] : [];
 
-/** The knobs of the panel of an instrument, in their order */
+/**
+ * The knobs of the panel of an instrument, in their order. Those of a TB-303 are in the order of
+ * the original machine, and the effects that it does not have come last.
+ */
 export function panelOf(track: MonoTrack | PolyTrack): readonly Knob[] {
   const panel = track.panel ?? VOICES[track.voice];
-  return track.voice === 'tb303' ? [...panel, 'decay', 'accent', 'tuning'] : panel;
+  if (track.voice !== 'tb303') return panel;
+  const own: readonly Knob[] = ['tuning', 'cutoff', 'resonance', 'env', 'decay', 'accent'];
+  return [...own, ...panel.filter((knob) => !own.includes(knob))];
 }
 
 export interface Song {
