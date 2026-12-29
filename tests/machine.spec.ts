@@ -668,6 +668,22 @@ test.describe('Player', () => {
     expect(errors).toEqual([]);
   });
 
+  test('the knobs of a TB-303 are in the order of the original, with the effects last', async ({ page }) => {
+    const own = ['Tuning', 'Cutoff', 'Reso', 'Env', 'Decay', 'Accent'];
+    const panels = page.locator('.machine .knobs.acid');
+    const orders = await panels.evaluateAll((all) =>
+      all.map((panel) => [...panel.querySelectorAll('.knob')].map((knob) => knob.textContent!.trim()))
+    );
+    expect(orders.length).toBeGreaterThan(0);
+    for (const order of orders) expect(order.slice(0, 6)).toEqual(own);
+
+    const knobs = (deck: string, synth: string) =>
+      page.locator(`[data-deck="${deck}"] [data-synth="${synth}"] .knobs .knob`);
+    await expect(knobs('electrostatic', 'lead')).toHaveText([...own, 'Drive', 'Delay']);
+    await expect(knobs('insider', 'lead')).toHaveText([...own, 'Bit', 'Delay']);
+    await expect(knobs('randomacid', 'bass')).toHaveText([...own, 'Sub', 'Bit']);
+  });
+
   test('every machine has a mixer of knobs and a level meter in its panel', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -1137,8 +1153,8 @@ test.describe('Player', () => {
     await expect(deck.locator('.pattern')).toHaveText([/^PTN \d\d\/11$/, /^PTN \d\d\/11$/, /^PTN \d\d\/11$/]);
     // The bass has a sub and a bitcrusher in place of the drive and the delay
     for (const [synth, knobs] of [
-      ['bass', ['Cutoff', 'Reso', 'Env', 'Sub', 'Bit', 'Decay', 'Accent', 'Tuning']],
-      ['lead', ['Cutoff', 'Reso', 'Env', 'Drive', 'Delay', 'Decay', 'Accent', 'Tuning']],
+      ['bass', ['Tuning', 'Cutoff', 'Reso', 'Env', 'Decay', 'Accent', 'Sub', 'Bit']],
+      ['lead', ['Tuning', 'Cutoff', 'Reso', 'Env', 'Decay', 'Accent', 'Drive', 'Delay']],
     ] as const) {
       const sliders = deck.locator(`[data-synth="${synth}"]`).locator('.knobs').getByRole('slider');
       await expect(sliders).toHaveCount(knobs.length);
